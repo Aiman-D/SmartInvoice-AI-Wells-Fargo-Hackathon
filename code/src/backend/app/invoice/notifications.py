@@ -199,10 +199,20 @@ def _mock_default_recipients(event_type: str) -> list[str]:
     return [found[0]["email"]] if found else []
 
 
+def _case_recipients(case_id: Optional[str], event_type: str) -> list[str]:
+    """Who this case's own automatic email for the event went to (routed by location), if it sent one."""
+    if not case_id:
+        return []
+    sent = [n for n in repo.list_notifications(case_id=case_id, limit=50)  # newest first
+            if n["event_type"] == event_type and n.get("to")]
+    return list(sent[-1]["to"]) if sent else []  # the oldest one is the case's own automatic email
+
+
 def resolve_recipients(event_type: str, fallback_mock: Optional[list[str]] = None,
-                       preferred_attr: Optional[str] = None) -> tuple[list[str], str]:
+                       preferred_attr: Optional[str] = None, case_id: Optional[str] = None) -> tuple[list[str], str]:
     """Return (recipients, source) using configured policy/env recipients only in live mode.
-    In mock/test mode only, falls back to synthetic .example contacts if none are configured."""
+    In mock/test mode only, falls back to synthetic .example contacts if none are configured: first the
+    contact this case's own email went to, so a manual preview or resend matches the automatic one."""
     pol = policy_for_event(event_type)
     if pol["source"] == "env" and preferred_attr:
         pref = parse_recipients(getattr(settings, preferred_attr, ""))
@@ -211,7 +221,8 @@ def resolve_recipients(event_type: str, fallback_mock: Optional[list[str]] = Non
     if pol["recipients"]:
         return list(pol["recipients"]), "configured"
     if effective_provider() == "mock":
-        valid_mock = [a for a in parse_recipients(fallback_mock or _mock_default_recipients(event_type)) if a]
+        valid_mock = [a for a in parse_recipients(fallback_mock or _case_recipients(case_id, event_type)
+                                                  or _mock_default_recipients(event_type)) if a]
         if valid_mock:
             return valid_mock, "mock_synthetic"
     return [], "missing"
@@ -451,7 +462,7 @@ def preview_notification(event_type: str, case_id: Optional[str] = None, is_test
             recipients = parse_recipients(settings.EMAIL_TEST_RECIPIENT)
             src = "configured_test"
         else:
-            recipients, src = resolve_recipients(event_type)
+            recipients, src = resolve_recipients(event_type, case_id=case_id)
     provider = effective_provider()
     ready, issues = check_readiness(recipients, is_test=is_test, preview_confirmed=True)
     mode = "mock" if provider == "mock" else ("test" if is_test else ("live" if ready else "preview"))
@@ -621,7 +632,8 @@ def dispatch_notification(
     if to_override is not None:
         to_addrs = parse_recipients(to_override, strict=True)
     else:
-        to_addrs, _ = resolve_recipients(event_type, fallback_mock=fallback_mock_to, preferred_attr=preferred_attr)
+        to_addrs, _ = resolve_recipients(event_type, fallback_mock=fallback_mock_to, preferred_attr=preferred_attr,
+                                         case_id=cid)
 
     provider = effective_provider()
     cc_addrs = parse_recipients(cc_override) if cc_override is not None else (
@@ -706,7 +718,7 @@ def retry_notification(notification_id: str, actor: str, preview_confirmed: bool
 
     to_addrs = row["to"]
     if not to_addrs:
-        to_addrs, _ = resolve_recipients(row["event_type"])
+        to_addrs, _ = resolve_recipients(row["event_type"], case_id=row.get("case_id"))
         if to_addrs:
             row = repo.update_notification(notification_id, to=to_addrs) or row
 

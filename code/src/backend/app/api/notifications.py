@@ -91,7 +91,7 @@ def send_test_email(body: TestEmailIn, user=Depends(require_roles_if_rbac("compa
         allowed = set(notifications.configured_test_recipients())
         targets = notifications.parse_recipients(body.to, strict=True) if body.to else (
             notifications.parse_recipients(notifications.settings.EMAIL_TEST_RECIPIENT)
-            or notifications.resolve_recipients(body.event_type)[0]
+            or notifications.resolve_recipients(body.event_type, case_id=body.case_id)[0]
         )
         if not targets:
             raise HTTPException(422, "Configure EMAIL_TEST_RECIPIENT or event recipients before sending a test email.")
