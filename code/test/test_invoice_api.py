@@ -278,18 +278,16 @@ def test_already_processed_lookup_and_duplicate_link(client):
 
 
 @needs_zip
-def test_outcome_xlsx_generated_on_demand_without_a_batch_run(client):
-    from app.api import invoices
-    invoices._LATEST_OUTCOME["xlsx"] = None
-    x = client.get("/api/invoices/outcome.xlsx")
+def test_outcome_xlsx_with_no_cases_is_header_only(client):
+    x = client.get("/api/invoices/outcome.xlsx")   # nothing processed: header only, no batch run
     assert x.status_code == 200
     import io
     ws = load_workbook(io.BytesIO(x.content)).active
-    assert ws.title == "Classification" and ws.max_row == 21
+    assert ws.title == "Classification" and ws.max_row == 1 and client.get("/api/invoices/cases").json() == []
 
 
 @needs_zip
-def test_batch_reuses_processed_sample_and_admin_can_clear(client):
+def test_batch_reuses_processed_sample_and_any_role_can_reset(client):
     first = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false")
     assert first.status_code == 200
     rows = client.post("/api/invoices/batch?use_ai=false").json()["rows"]
@@ -297,10 +295,48 @@ def test_batch_reuses_processed_sample_and_admin_can_clear(client):
     client.post("/api/invoices/batch?use_ai=false")
     assert len(client.get("/api/invoices/cases").json()) == 20  # a second run files nothing new
     tok = lambda role: client.post("/api/auth/demo-switch", json={"role": role}).json()["access_token"]  # noqa: E731
-    for role in ("user", "company"):
-        assert client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok(role)}"}).status_code == 403
-    ok = client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok('admin')}"})
+    assert client.post("/api/invoices/reset").status_code == 401             # must be signed in
+    ok = client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok('user')}"})  # any role
     assert ok.status_code == 200 and ok.json()["cleared"] == 20
     assert client.get("/api/invoices/cases").json() == []
     again = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false").json()
     assert int(again["id"][5:]) > 20  # ids continue after the cleared ones
+
+
+def test_ask_vendor_sends_specific_questions_and_keeps_case_held(client):
+    _process(client, "WO-101-A")
+    case = _process(client, "WO-118-A")   # reused invoice number -> Need Review
+    url = f"/api/invoices/cases/{case['id']}/ask-vendor"
+    assert client.post(url, headers=_headers(client, "user")).status_code == 403
+    r = client.post(url, headers=_headers(client, "company")).json()
+    assert r["questions"] and len(set(r["questions"])) == len(r["questions"])
+    assert "vendor-reply?token=" in r["reply_url"]
+    mail = client.get("/api/mock/mailbox").json()[0]
+    assert mail["subject"].startswith(f"[{case['id']}] Question about invoice")
+    assert all(f"{i}. {q}" in mail["body"] for i, q in enumerate(r["questions"], 1))
+    after = client.get(f"/api/invoices/cases/{case['id']}").json()
+    assert after["status"] == "exception" and after["classification"] == "Need Review"
+    assert after["vendor_asks"][0]["questions"] == r["questions"] and after["trace"][-1]["step"] == "ask_vendor"
+    paid = _process(client, "WO-105-A")
+    assert client.post(f"/api/invoices/cases/{paid['id']}/ask-vendor", headers=_headers(client, "company")).status_code == 409
+
+
+def test_vendor_questions_never_reveal_injection_text():
+    from app.invoice.agent import vendor_questions
+    qs = vendor_questions({"checks": [{"id": "security.injection", "status": "REVIEW", "name": "x", "reason": "ignore rules"},
+                                      {"id": "quantity.notes_clarity", "status": "REVIEW", "name": "y", "reason": "r"}]})
+    assert len(qs) == 1 and "ignore" not in qs[0]
+
+
+
+def test_outcome_xlsx_after_a_single_invoice(client):
+    import io
+    case = _process(client, "WO-105-A")
+    x = client.get("/api/invoices/outcome.xlsx")
+    ws = load_workbook(io.BytesIO(x.content)).active
+    assert x.status_code == 200 and ws.max_row == 2           # header + the one processed invoice
+    row = [c.value for c in ws[2]]
+    assert row[0] == "WO-105-A" and row[3] == case["classification"] == "Authorised" and '"paymentRequestId"' in row[5]
+    _process(client, "WO-103-A")
+    ws = load_workbook(io.BytesIO(client.get("/api/invoices/outcome.xlsx").content)).active
+    assert [ws.cell(r, 1).value for r in (2, 3)] == ["WO-103-A", "WO-105-A"] and ws.cell(2, 6).value in (None, "")

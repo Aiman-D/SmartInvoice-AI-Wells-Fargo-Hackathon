@@ -23,3 +23,6 @@ code/src/frontend/.env
 Thumbs.db
 .vscode/
 .idea/
+
+# Local testing scratch folder
+/testing/
