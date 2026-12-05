@@ -13,7 +13,7 @@ strong `POSTGRES_PASSWORD`, `JWT_SECRET` and `GRAFANA_ADMIN_PASSWORD` (never com
 | Service | Address | Notes |
 |---|---|---|
 | App (nginx) | http://localhost:8080 | Round-robins across every `app` replica |
-| Grafana | http://localhost:3000 | Sign in as `admin` / `smartinvoice`; dashboard "SmartInvoice" |
+| Grafana | http://localhost:3000 | Opens straight to the SmartInvoice dashboard, no login needed (to edit: Sign in as `admin` / `smartinvoice`) |
 | Prometheus | http://localhost:9090 | Finds each replica through Docker DNS |
 | Postgres | internal only | On a network with no route out and no published port |
 
