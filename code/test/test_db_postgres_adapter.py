@@ -76,3 +76,16 @@ def test_parallel_writers_get_unique_ids_and_one_audit_chain(client):
         ids = list(pool.map(work, range(16)))
     assert len(set(ids)) == 16
     assert repo.verify_audit()["ok"] is True
+
+
+def test_readiness_reports_the_database(client, monkeypatch):
+    r = client.get("/api/health/ready")
+    assert r.status_code == 200 and r.json()["ready"] is True
+    assert r.json()["database"] == ("postgres" if os.environ.get("TEST_DATABASE_URL") else "sqlite")
+    from app.services import db
+
+    def broken():
+        raise RuntimeError("database down")
+    monkeypatch.setattr(db, "db_session", broken)
+    down = client.get("/api/health/ready")
+    assert down.status_code == 503 and down.json()["error"] == "RuntimeError"
