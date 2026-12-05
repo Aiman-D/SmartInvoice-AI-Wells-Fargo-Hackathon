@@ -1,40 +1,90 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { ArrowLeft, Copy, Check, AlertTriangle, ThumbsUp, ThumbsDown, Gavel, MessageSquare } from 'lucide-react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import { ArrowLeft, AlertTriangle, RefreshCw, FileText, ListChecks } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { invoiceApi, vendorLink } from '../lib/invoiceApi';
-import { Card, PageHeader } from '../components/ui/Card';
+import { invoiceApi } from '../lib/invoiceApi';
+import { PageHeader } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
-import { Badge } from '../components/ui/Badge';
-import { ErrorBanner, EmptyState } from '../components/ui/States';
-import { DocumentViewer } from '../components/invoice/DocumentViewer';
-import { ChecksList } from '../components/invoice/ChecksList';
-import { WhatWouldPass } from '../components/invoice/WhatWouldPass';
+import { ErrorBanner, EmptyState, Skeleton } from '../components/ui/States';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { useConfirm } from '../components/ui/ConfirmDialog';
 import { ReviewAgentPanel } from '../components/invoice/ReviewAgentPanel';
-import { VendorRiskChip } from '../components/invoice/VendorRisk';
 import { CaseCostCard } from '../components/invoice/CostPanel';
-import { VerdictBanner } from '../components/invoice/Verdict';
 import { AgentGraph } from '../components/invoice/AgentGraph';
-import { ClassBadge, StatusBadge, ConfBar, KV, SimpleTable, BackendRequired, useBackendReady, currentCaseId, openCase, duplicateOf, pct, fmtTime, CLASSES } from '../components/invoice/shared';
+import { WhatWouldPass } from '../components/invoice/WhatWouldPass';
+import { issues } from '../components/invoice/Verdict';
+import { BackendRequired, useBackendReady, currentCaseId, openCase, caseCurrency, CLASSES, relativeTime } from '../components/invoice/shared';
+import { CaseHeadline } from '../components/case/CaseHeadline';
+import { AmountVsBudget, QuantityComparison, ChecksGlance } from '../components/case/Reconciliation';
+import { DocumentCanvas } from '../components/case/DocumentCanvas';
+import { InspectorTabs, EvidencePanel, ChecksPanel } from '../components/case/EvidenceInspector';
+import { RecordsPanel, OutputsPanel, AuditPanel } from '../components/case/CaseRecords';
+import { ReviewAgentBrief } from '../components/case/ReviewAgentBrief';
+import { DecisionBar, OPEN_STATUSES } from '../components/case/DecisionBar';
+import { DOCS, documentEvidence, flaggedFields, focusFrom, hasBox } from '../components/case/caseEvidence';
 
-const AGENT_OF = {
-  plan: 'Planner', extract_invoice: 'Extraction agent', vision_assist: 'Extraction agent (AI vision)', extract_work_order: 'Extraction agent', match_lines: 'Line matcher (AI)', screen_text: 'Text screen (AI)',
-  lookup_work_order: 'Lookup', lookup_supplier: 'Lookup', find_contract: 'Lookup', approval_for: 'Lookup', accounting_for: 'Lookup',
-  analyse_notes: 'Notes agent', run_checks: 'Validation agent', classify: 'Classification agent', decide: 'Decision gate',
-  build_payment_request: 'Payment agent', submit_to_sap: 'Payment agent', request_approval: 'Payment agent',
-  send_exception_email: 'Exception agent', vendor_reply: 'Vendor loop', ask_vendor: 'Vendor loop',
-};
-const short = (h) => (h ? `${String(h).slice(0, 12)}...` : '');
-const show = (v) => (v === null || v === undefined || v === '' ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+function useIsDesktop() {
+  const q = '(min-width: 1024px)';
+  const [match, setMatch] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setMatch(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return match;
+}
 
+function Band({ eyebrow, title, children, className = '' }) {
+  return (
+    <div className={`min-w-0 py-6 ${className}`}>
+      <div className="mb-4">
+        <div className="text-2xs font-semibold uppercase tracking-[0.12em] text-ink-3">{eyebrow}</div>
+        <h2 className="mt-0.5 text-[15px] font-semibold tracking-tight text-ink">{title}</h2>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function CaseSkeleton() {
+  return (
+    <div className="space-y-8" aria-busy="true" aria-label="Loading case">
+      <div className="grid gap-8 lg:grid-cols-12">
+        <div className="space-y-3 lg:col-span-8">
+          <Skeleton className="h-3 w-48" />
+          <Skeleton className="h-12 w-72" />
+          <Skeleton className="h-4 w-full max-w-xl" />
+          <Skeleton className="h-4 w-2/3 max-w-lg" />
+        </div>
+        <div className="space-y-3 lg:col-span-4">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-[7fr_5fr]">
+        <Skeleton className="h-[28rem] w-full" />
+        <Skeleton className="h-[28rem] w-full" />
+      </div>
+    </div>
+  );
+}
+
+// Case detail — "Evidence workbench": editorial headline, reconciliation charts, the document on the left,
+// the evidence inspector on the right, and a fixed decision dock for permitted roles.
 export function CaseDetailPage() {
-  const { setActiveTab, activeRole, roleConfig, addToast } = useApp();
+  const { setActiveTab, activeRole, roleConfig, addToast, user } = useApp();
   const { ready } = useBackendReady();
+  const isDesktop = useIsDesktop();
+  const [confirmDialog, confirm] = useConfirm();
   const [id, setId] = useState(currentCaseId());
   const [c, setC] = useState(null);
   const [error, setError] = useState('');
   const [doc, setDoc] = useState('invoice');
-  const [hl, setHl] = useState(null);
-  const [copied, setCopied] = useState(false);
+  const [page, setPage] = useState(0);
+  const [focus, setFocus] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [tab, setTab] = useState('evidence');
+  const [pane, setPane] = useState('inspector');
   const [busy, setBusy] = useState(false);
   const [overrideCls, setOverrideCls] = useState(CLASSES[0]);
   const [note, setNote] = useState('');
@@ -45,6 +95,16 @@ export function CaseDetailPage() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  // A different case starts from a clean workbench.
+  useEffect(() => {
+    setDoc('invoice');
+    setPage(0);
+    setFocus(null);
+    setPreview(null);
+    setTab('evidence');
+    setDecisionError('');
+  }, [id]);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -78,10 +138,32 @@ export function CaseDetailPage() {
       addToast('An override needs a note.', 'warning');
       return;
     }
+    if (action === 'approve') {
+      const ok = await confirm({
+        title: 'Approve and submit to SAP?',
+        description: `The payment request for ${id} will be submitted to SAP. This cannot be undone.`,
+        confirmLabel: 'Approve and submit',
+        tone: 'primary',
+      });
+      if (!ok) return;
+    }
+    if (action === 'reject') {
+      const ok = await confirm({
+        title: `Reject ${id}?`,
+        description: 'The case is closed as rejected and nothing is paid. No further decision is possible afterwards.',
+        confirmLabel: 'Reject case',
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     setDecisionError('');
     try {
-      await invoiceApi.decide(id, { action, note, ...(action === 'override' ? { classification: overrideCls } : {}) });
+      await invoiceApi.decide(id, {
+        action,
+        note,
+        ...(action === 'override' ? { classification: overrideCls } : {}),
+      });
       addToast(`Case ${action} recorded`, 'success');
       setNote('');
       await load();
@@ -94,258 +176,288 @@ export function CaseDetailPage() {
     }
   };
 
-  const back = (
-    <Button variant="secondary" size="sm" onClick={() => setActiveTab(roleConfig.homeTab)}><ArrowLeft /> Back</Button>
-  );
-  if (!ready) return <div className="space-y-6"><PageHeader title="Case" actions={back} /><BackendRequired /></div>;
-  if (!id) return <div className="space-y-6"><PageHeader title="Case" actions={back} /><EmptyState title="No case selected" description="Open a case from the dashboard or exception queue." /></div>;
-  if (error) return <div className="space-y-6"><PageHeader title={id} actions={back} /><ErrorBanner message={error} onRetry={load} /></div>;
-  if (!c) return <div className="text-sm text-ink-3">Loading case...</div>;
+  const currency = c ? caseCurrency(c) : 'USD';
 
-  const fieldsOf = (d) => (d === 'invoice' ? c.invoice?.fields : c.work_order?.fields) || {};
-  const fieldRows = Object.entries(fieldsOf(doc));
+  // Every located value on both documents, tinted when a failing check cites it (the evidence map).
+  const marks = useMemo(() => {
+    if (!c) return [];
+    const flagged = flaggedFields(c.checks);
+    return DOCS.flatMap((d) => documentEvidence(c, d, currency))
+      .filter((r) => hasBox(r.source))
+      .map((r) => ({ ...r, status: flagged[`${r.doc}.${r.field}`] }));
+  }, [c, currency]);
+
+  const locate = useCallback(
+    (t) => {
+      const f = focusFrom(t);
+      setFocus(f);
+      setPreview(null);
+      if (DOCS.includes(f.doc)) {
+        setDoc(f.doc);
+        setPage(f.page);
+      }
+      if (!isDesktop && f.bbox) {
+        setPane('document');
+        requestAnimationFrame(() => document.getElementById('workbench')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      }
+    },
+    [isDesktop],
+  );
+
+  // From the canvas: select the value and bring its row into view in the inspector.
+  const onMark = (m) => {
+    locate({ ...m, tone: m.status || 'accent' });
+    setTab('evidence');
+    requestAnimationFrame(() => document.getElementById(`ev-${m.key.replace(/\./g, '-')}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+  };
+
+  // From the charts: locate a named field.
+  const locateField = ({ doc: d, field }) => {
+    const r = documentEvidence(c, d, currency).find((x) => x.field === field && x.kind === 'field');
+    if (r) locate(r);
+  };
+
+  const back = (
+    <Button variant="secondary" size="sm" onClick={() => setActiveTab(roleConfig.homeTab)}>
+      <ArrowLeft /> Back
+    </Button>
+  );
+  if (!ready)
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Case" actions={back} />
+        <BackendRequired />
+      </div>
+    );
+  if (!id)
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Case" actions={back} />
+        <EmptyState title="No case selected" description="Open a case from the dashboard or exception queue." />
+      </div>
+    );
+  if (error)
+    return (
+      <div className="space-y-6">
+        <PageHeader title={id} actions={back} />
+        <ErrorBanner message={error} onRetry={load} />
+      </div>
+    );
+  if (!c) return <CaseSkeleton />;
+
   const canAct = ['company', 'admin'].includes(activeRole);
-  const qty = c.notes_analysis?.quantities || {};
-  const linked = c.linked || {};
-  const prettyJson = c.payment_request ? JSON.stringify(c.payment_request, null, 2) : '';
-  const dups = duplicateOf(c);
   const humanRouted = c.decision?.route && c.decision.route !== 'straight_through';
-  const timeline = [...(c.trace || []).map((t) => ({ ts: t.ts, title: `${AGENT_OF[t.step] ? `${AGENT_OF[t.step]} · ` : ''}${t.step}${t.tool ? ` (${t.tool})` : ''}`, text: t.summary, status: t.status })),
-    ...(c.overrides || []).map((o) => ({ ts: o.ts, title: `${o.actor}: ${o.action}`, text: `${o.from || ''} -> ${o.to || ''} ${o.note || ''}`, status: 'override' }))]
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  const open = issues(c);
+  const failCount = open.filter((k) => k.status === 'FAIL').length;
+  const me = user?.email;
+  const lastToAuthorised = [...(c.overrides || [])].reverse().find((o) => o.action === 'override' && o.to === 'Authorised');
+  const makerChecker =
+    me && me === c.prepared_by
+      ? `You prepared ${c.id}, so you cannot approve or override it. A different approver is required.`
+      : me && lastToAuthorised?.actor === me
+        ? `You overrode ${c.id} to Authorised, so a different approver must approve it.`
+        : null;
+
+  const tabs = [
+    {
+      id: 'evidence',
+      label: 'Evidence',
+      count: open.length,
+      tone: failCount ? 'danger' : open.length ? 'warn' : undefined,
+    },
+    { id: 'checks', label: 'Checks', count: (c.checks || []).length },
+    ...(humanRouted ? [{ id: 'review', label: 'Review agent' }] : []),
+    { id: 'agent', label: 'Agent run' },
+    { id: 'records', label: 'Records' },
+    { id: 'outputs', label: 'Outputs' },
+    { id: 'audit', label: 'Audit' },
+  ];
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : 'evidence';
+  const canvasHeight = !canAct ? 'lg:h-[calc(100vh-7rem)]' : OPEN_STATUSES.includes(c.status) ? 'lg:h-[calc(100vh-14.5rem)]' : 'lg:h-[calc(100vh-11.5rem)]';
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        meta={c.id}
-        title={`Invoice ${show(c.invoice?.fields?.invoice_number?.value)} / ${show(c.work_order?.fields?.wo_number?.value || c.invoice?.fields?.wo_reference?.value)}`}
-        actions={back}
-      />
-      <VerdictBanner c={c} />
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-5 py-3">
-        <span className="text-xs text-ink-3">Confidence</span><ConfBar value={c.confidence} />
-        <span className="text-xs text-ink-3">Route</span><Badge variant="accent">{c.decision?.route || 'n/a'}</Badge>
-        <span className="text-xs text-ink-3">Status</span><StatusBadge value={c.status} />
-        {c.vendor_risk && <VendorRiskChip risk={c.vendor_risk} />}
-        {dups.length > 0 && (
-          <button type="button" onClick={() => openCase(setActiveTab, dups[0])} title="Open the case that already holds this invoice file">
-            <Badge variant="warn" className="normal-case">Duplicate of {dups[0]}</Badge>
-          </button>
-        )}
+    <div className="relative">
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <Button variant="ghost" size="sm" onClick={() => setActiveTab(roleConfig.homeTab)}>
+          <ArrowLeft /> Back
+        </Button>
+        <div className="flex items-center gap-2 text-2xs text-ink-3">
+          {c.updated_at && <span className="hidden sm:inline">Updated {relativeTime(c.updated_at)}</span>}
+          <Button variant="ghost" size="sm" iconOnly onClick={load} aria-label="Reload case" title="Reload case">
+            <RefreshCw />
+          </Button>
+        </div>
       </div>
-      <details className="text-sm text-ink-2"><summary className="cursor-pointer text-xs text-ink-3">Full rationale</summary><p className="mt-1">{c.rationale}</p></details>
 
-      {humanRouted && c.classification === 'Authorised' && (
-        <div className="flex gap-3 rounded-lg border border-warn/30 bg-warn-soft px-4 py-3 text-sm text-warn">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <div className="font-medium">Authorised, but held for a person to approve</div>
-            <ul className="mt-1 list-disc pl-4 text-xs">{(c.decision.reasons || []).map((r, i) => <li key={i}>{r}</li>)}</ul>
-          </div>
-        </div>
-      )}
+      <CaseHeadline c={c} currency={currency} onOpenCase={(dup) => openCase(setActiveTab, dup)} />
 
-      {decisionError && (
-        <div className="flex gap-3 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div><div className="font-medium">Action blocked</div><div className="text-xs">{decisionError}</div></div>
-        </div>
-      )}
-
-      {c.status === 'exception' && (
-        <Card title="Ask the vendor" subtitle="One plain question per open check, with a single-use reply link. The case stays held.">
-          <ol className="list-decimal space-y-1 pl-5 text-sm text-ink">
-            {(c.vendor_asks?.at(-1)?.questions || []).map((q, i) => <li key={i}>{q}</li>)}
-          </ol>
-          {c.vendor_asks?.length > 0 && (
-            <p className="mt-2 text-xs text-ink-3">Sent to {c.vendor_asks.at(-1).to} {fmtTime(c.vendor_asks.at(-1).ts)}. Reply: {c.vendor_reply?.status}.</p>
-          )}
-          {canAct && (
-            <Button size="sm" className="mt-3" onClick={askVendor} loading={busy}>
-              <MessageSquare /> {c.vendor_asks?.length ? 'Ask again' : 'Ask the vendor'}
-            </Button>
-          )}
-        </Card>
-      )}
-
-      {humanRouted && (
-        <ReviewAgentPanel
-          key={c.id}
-          caseId={c.id}
-          investigation={c.investigation}
-          canRun={canAct}
-          onDone={load}
-          onError={(e) => addToast(e.status === 403 ? 'Only an approver or admin can run the review agent.' : `Review agent failed: ${e.message}`, 'error')}
-        />
-      )}
-
-      {canAct && (
-        <Card title="Reviewer actions">
-          <div className="flex flex-wrap items-end gap-3">
-            <Button size="sm" onClick={() => decide('approve')} loading={busy} disabled={c.status !== 'pending_approval'}><ThumbsUp /> Approve and submit to SAP</Button>
-            <Button size="sm" variant="danger" onClick={() => decide('reject')} loading={busy}><ThumbsDown /> Reject</Button>
-            <select value={overrideCls} onChange={(e) => setOverrideCls(e.target.value)} className="h-8 rounded-md border border-line-strong bg-surface px-2 text-xs">
-              {CLASSES.map((x) => <option key={x}>{x}</option>)}
-            </select>
-            <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (required for override)" className="h-8 min-w-[16rem] flex-1 rounded-md border border-line-strong bg-surface px-2 text-xs" />
-            <Button size="sm" variant="secondary" onClick={() => decide('override')} loading={busy}><Gavel /> Override classification</Button>
-          </div>
-        </Card>
-      )}
-
-      <Card title="Controls" subtitle="Separation of duties, idempotency and vendor loop">
-        <div className="grid gap-4 md:grid-cols-2">
-          <KV data={{ prepared_by: c.prepared_by, idempotency_key: c.idempotency_key, invoice_sha256: short(c.file_sha256?.invoice), work_order_sha256: short(c.file_sha256?.work_order) }} />
-          <div className="text-xs">
-            <div className="text-ink-3">Vendor reply</div>
-            {c.vendor_reply ? (
-              <div className="mt-1 space-y-1">
-                <Badge variant={c.vendor_reply.status === 'received' ? 'ok' : c.vendor_reply.status === 'expired' ? 'neutral' : 'warn'} dot>{c.vendor_reply.status}</Badge>
-                {c.vendor_reply.expires_at && <div className="text-ink-3">Expires {fmtTime(c.vendor_reply.expires_at)}</div>}
-                {c.vendor_reply.url && <a href={vendorLink(c.vendor_reply.url)} target="_blank" rel="noreferrer" className="block break-all text-accent underline">{c.vendor_reply.url}</a>}
+      {(humanRouted && c.classification === 'Authorised') || decisionError ? (
+        <div className="mt-6 space-y-3">
+          {humanRouted && c.classification === 'Authorised' && (
+            <div className="flex gap-3 rounded-lg border border-warn/30 bg-warn-soft px-4 py-3 text-sm text-warn">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <div className="font-medium">Authorised, but held for a person to approve</div>
+                <ul className="mt-1 list-disc pl-4 text-xs">
+                  {(c.decision.reasons || []).map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ul>
               </div>
-            ) : <div className="mt-1 text-ink-3">No vendor reply requested.</div>}
+            </div>
+          )}
+          {decisionError && (
+            <div className="flex gap-3 rounded-lg border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <div>
+                <div className="font-medium">Action blocked</div>
+                <div className="text-xs">{decisionError}</div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* Reconciliation: real amounts and quantities, side by side */}
+      <section aria-label="Reconciliation" className="mt-9 grid border-y border-line lg:grid-cols-2 lg:divide-x lg:divide-line">
+        <Band eyebrow="Reconciliation" title="Amount against budget" className="lg:pr-8">
+          <AmountVsBudget c={c} currency={currency} onLocate={locateField} />
+          <ChecksGlance
+            checks={c.checks}
+            onOpen={() => {
+              setTab('checks');
+              setPane('inspector');
+              document.getElementById('workbench')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+          />
+        </Band>
+        <Band eyebrow="Reconciliation" title="Quantities: requested, completed, billed" className="border-t border-line lg:border-t-0 lg:pl-8">
+          <QuantityComparison c={c} />
+        </Band>
+      </section>
+
+      {/* Mobile: switch between the document and the inspector */}
+      <div className="sticky top-16 z-20 -mx-4 mt-6 border-b border-line bg-canvas/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 lg:hidden">
+        <SegmentedControl
+          ariaLabel="Workbench view"
+          value={pane}
+          onChange={setPane}
+          options={[
+            {
+              value: 'document',
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" /> Document
+                </span>
+              ),
+            },
+            {
+              value: 'inspector',
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  <ListChecks className="h-3.5 w-3.5" aria-hidden="true" /> Evidence
+                </span>
+              ),
+              count: open.length,
+            },
+          ]}
+        />
+      </div>
+
+      <div id="workbench" className="mt-4 grid scroll-mt-32 gap-6 lg:mt-8 lg:scroll-mt-20 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:gap-8">
+        <div className={`${pane === 'document' ? 'block' : 'hidden'} lg:sticky lg:top-20 lg:block lg:self-start`}>
+          <DocumentCanvas
+            c={c}
+            doc={doc}
+            onDoc={(d) => {
+              setDoc(d);
+              setPage(0);
+            }}
+            page={page}
+            onPage={setPage}
+            focus={focus}
+            preview={isDesktop ? preview : null}
+            marks={marks}
+            onMark={onMark}
+            onClearFocus={() => setFocus(null)}
+            className={`h-[72vh] min-h-[26rem] ${canvasHeight}`}
+          />
+          {!isDesktop && focus && (
+            <button
+              type="button"
+              onClick={() => setPane('inspector')}
+              className="mt-3 w-full rounded-lg border border-line bg-surface py-2 text-xs font-medium text-accent focus-ring"
+            >
+              Back to evidence
+            </button>
+          )}
+        </div>
+
+        <div className={`${pane === 'inspector' ? 'block' : 'hidden'} min-w-0 space-y-5 lg:block`}>
+          {humanRouted && <ReviewAgentBrief c={c} canRun={canAct} currency={currency} onOpen={() => setTab('review')} />}
+
+          <div>
+            <InspectorTabs tabs={tabs} value={activeTab} onChange={setTab} />
+            <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} className="pt-5">
+              {activeTab === 'evidence' && <EvidencePanel c={c} doc={doc} currency={currency} focusKey={focus?.key} onLocate={locate} onPreview={setPreview} />}
+              {activeTab === 'checks' && (
+                <div className="space-y-6">
+                  <ChecksPanel c={c} currency={currency} focusKey={focus?.key} onLocate={locate} />
+                  {c.counterfactuals && <WhatWouldPass counterfactuals={c.counterfactuals} />}
+                </div>
+              )}
+              {activeTab === 'review' && humanRouted && (
+                <ReviewAgentPanel
+                  key={c.id}
+                  caseId={c.id}
+                  investigation={c.investigation}
+                  canRun={canAct}
+                  onDone={load}
+                  onError={(e) =>
+                    addToast(e.status === 403 ? 'Only an approver or admin can run the review agent.' : `Review agent failed: ${e.message}`, 'error')
+                  }
+                />
+              )}
+              {activeTab === 'agent' && (
+                <div className="space-y-6">
+                  {c.trace?.length > 0 ? (
+                    <div>
+                      <h3 className="mb-1 text-2xs font-semibold uppercase tracking-[0.12em] text-ink-3">How the agent processed this case</h3>
+                      <p className="mb-3 text-xs text-ink-3">Steps that ran, from the case trace.</p>
+                      <AgentGraph trace={c.trace} />
+                    </div>
+                  ) : (
+                    <p className="text-xs text-ink-3">No agent trace was recorded for this case.</p>
+                  )}
+                  {c.cost && <CaseCostCard cost={c.cost} />}
+                </div>
+              )}
+              {activeTab === 'records' && <RecordsPanel c={c} />}
+              {activeTab === 'outputs' && <OutputsPanel c={c} canAct={canAct} busy={busy} onAskVendor={askVendor} />}
+              {activeTab === 'audit' && <AuditPanel c={c} />}
+            </div>
           </div>
         </div>
-        {(c.revisions || []).length > 0 && (
-          <ol className="mt-4 space-y-2 border-l border-line pl-4">
-            {c.revisions.map((r, i) => (
-              <li key={i} className="text-xs">
-                <div className="flex flex-wrap items-center gap-2"><span className="font-medium text-ink">Revision: {r.source}</span><span className="text-ink-3">{fmtTime(r.ts)}</span></div>
-                <div className="text-ink-2">{r.previous_classification} to {r.new_classification}; {r.previous_status} to {r.new_status}</div>
-                {r.message && <div className="text-ink-3">{r.message}</div>}
-              </li>
-            ))}
-          </ol>
-        )}
-      </Card>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card
-          title="Document"
-          action={
-            <div className="flex gap-1">
-              {['invoice', 'work_order'].map((d) => (
-                <Button key={d} size="xs" variant={doc === d ? 'primary' : 'secondary'} onClick={() => { setDoc(d); setHl(null); }}>
-                  {d === 'invoice' ? 'Invoice' : 'Work order'}
-                </Button>
-              ))}
-            </div>
-          }
-        >
-          <DocumentViewer caseId={c.id} doc={doc} highlight={hl} />
-        </Card>
-        <Card title="Extracted fields" bodyClassName="p-0">
-          <div className="max-h-[36rem] overflow-y-auto">
-            <table className="w-full text-left text-xs">
-              <thead><tr className="border-b border-line text-ink-3"><th className="px-3 py-2">Field</th><th className="px-3 py-2">Value</th><th className="px-3 py-2">Confidence</th><th className="px-3 py-2">Method</th></tr></thead>
-              <tbody>
-                {fieldRows.map(([k, f]) => (
-                  <tr
-                    key={k}
-                    onMouseEnter={() => f?.source?.bbox && setHl({ doc, bbox: f.source.bbox })}
-                    onMouseLeave={() => setHl(null)}
-                    className="border-b border-line last:border-0 hover:bg-subtle"
-                  >
-                    <td className="px-3 py-1.5 text-ink-3">{k.replace(/_/g, ' ')}</td>
-                    <td className="max-w-[12rem] break-words px-3 py-1.5 text-ink">{show(f?.value)}</td>
-                    <td className="px-3 py-1.5"><ConfBar value={f?.confidence} /></td>
-                    <td className="px-3 py-1.5"><Badge>{f?.source?.method || 'n/a'}</Badge></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card title="Service quantities" subtitle="Requested vs completed vs billed" bodyClassName="p-0">
-          <SimpleTable
-            rows={Object.entries(qty).map(([k, v]) => ({ id: k, service: k === 'sd_box' ? 'Safe deposit box' : k === 'lock' ? 'Dual-custody lock' : k, ...v }))}
-            columns={[
-              { key: 'service', label: 'Service' },
-              { key: 'requested', label: 'Requested', render: (r) => show(r.requested) },
-              { key: 'completed', label: 'Completed', render: (r) => (r.completed && typeof r.completed === 'object' && 'qty' in r.completed
-                ? `${show(r.completed.qty)}${r.completed.action ? ` ${r.completed.action}` : ''}` : show(r.completed)) },
-              { key: 'billed', label: 'Billed', render: (r) => show(r.billed) },
-            ]}
-          />
-          {c.notes_analysis?.rationale && <p className="border-t border-line px-4 py-3 text-xs text-ink-2">{c.notes_analysis.rationale} <span className="text-ink-3">({c.notes_analysis.method})</span></p>}
-        </Card>
-        <Card title="Invoice line items" bodyClassName="p-0">
-          <SimpleTable
-            rows={c.invoice?.line_items || []}
-            columns={[
-              { key: 'item', label: 'Item' },
-              { key: 'service_code', label: 'Service', render: (r) => (
-                <span title={r.match?.reason || ''}>
-                  <code className="font-mono text-2xs">{r.match?.applied === false ? `OTHER (AI suggests ${r.match.suggested})` : r.service_code}</code>
-                  {r.match && <Badge variant={r.match.applied === false ? 'warn' : 'accent'} className="ml-1.5 normal-case">AI {pct(r.match.confidence)}</Badge>}
-                </span>
-              ) },
-              { key: 'qty', label: 'Qty', render: (r) => show(r.qty?.value) },
-              { key: 'unit_rate', label: 'Unit rate', render: (r) => show(r.unit_rate?.value) },
-              { key: 'amount', label: 'Amount', render: (r) => show(r.amount?.value) },
-            ]}
-          />
-        </Card>
-      </div>
-
-      {c.trace?.length > 0 && (
-        <Card title="How the agent processed this case" subtitle="Steps that ran, from the case trace">
-          <AgentGraph trace={c.trace} />
-        </Card>
+      {canAct ? (
+        <DecisionBar
+          c={c}
+          busy={busy}
+          note={note}
+          onNote={setNote}
+          overrideCls={overrideCls}
+          onOverrideCls={setOverrideCls}
+          onDecide={decide}
+          onAskVendor={askVendor}
+          makerChecker={makerChecker}
+        />
+      ) : (
+        <p className="mt-10 border-t border-line pt-4 text-xs text-ink-3">
+          Decisions on this case are made by an Approver or Admin. Your role can review the evidence.
+        </p>
       )}
-
-      <Card title="Checks" subtitle={`${(c.checks || []).filter((x) => x.status === 'PASS').length} of ${(c.checks || []).length} passed`}>
-        <ChecksList checks={c.checks} />
-      </Card>
-
-      {c.counterfactuals && <WhatWouldPass counterfactuals={c.counterfactuals} />}
-
-      {c.cost && <CaseCostCard cost={c.cost} />}
-
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {[['work_order_record', 'Work order record'], ['supplier', 'Supplier'], ['contract', 'Contract'], ['rate_card', 'Rate card'], ['approval', 'Approval'], ['accounting', 'Accounting']].map(([k, t]) => (
-          <Card key={k} title={t}><KV data={linked[k]} /></Card>
-        ))}
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card
-          title="Payment request"
-          subtitle={c.sap_submission ? `SAP ${c.sap_submission.id}: ${c.sap_submission.status}` : 'Not submitted to SAP'}
-          action={prettyJson && (
-            <Button size="xs" variant="secondary" onClick={() => { navigator.clipboard?.writeText(prettyJson); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
-              {copied ? <Check /> : <Copy />} Copy
-            </Button>
-          )}
-        >
-          {prettyJson ? <pre className="max-h-96 overflow-auto rounded bg-subtle p-3 font-mono text-2xs text-ink">{prettyJson}</pre> : <div className="text-xs text-ink-3">No payment request was created for this case.</div>}
-        </Card>
-        <Card title="Exception email" subtitle={c.exception_email ? `Sent ${fmtTime(c.exception_email.sent_at)}` : undefined}>
-          {c.exception_email ? (
-            <div className="space-y-1 text-xs">
-              <div><span className="text-ink-3">To:</span> {[].concat(c.exception_email.to || '').join(', ')}</div>
-              {c.exception_email.cc?.length > 0 && <div><span className="text-ink-3">Cc:</span> {[].concat(c.exception_email.cc).join(', ')}</div>}
-              <div className="font-medium text-ink">{c.exception_email.subject}</div>
-              <pre className="whitespace-pre-wrap rounded bg-subtle p-3 font-sans text-ink-2">{c.exception_email.body}</pre>
-            </div>
-          ) : <div className="text-xs text-ink-3">No exception email was sent.</div>}
-        </Card>
-      </div>
-
-      <Card title="Audit trail">
-        <ol className="space-y-2 border-l border-line pl-4">
-          {timeline.map((t, i) => (
-            <li key={i} className="text-xs">
-              <div className="flex items-center gap-2"><span className="font-medium text-ink">{t.title}</span>{t.status && <Badge variant={t.status === 'override' ? 'accent' : t.status === 'error' ? 'danger' : 'neutral'}>{t.status}</Badge>}<span className="text-ink-3">{fmtTime(t.ts)}</span></div>
-              <div className="text-ink-2">{t.text}</div>
-            </li>
-          ))}
-        </ol>
-      </Card>
+      {confirmDialog}
     </div>
   );
 }

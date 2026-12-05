@@ -7,10 +7,11 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
+    /* The landing page paints its own background; the workspace shell uses bg-canvas. */
     background-color: #eef3f9;
   }
   body {
-    @apply bg-[#EEF3F9] text-[#0F172A] font-sans text-sm;
+    @apply text-ink font-sans text-sm;
     font-feature-settings: 'cv11', 'ss01';
   }
   /* Numbers line up in tables and stats */
@@ -22,29 +23,45 @@
   input,
   textarea,
   select {
-    @apply text-[#0F172A] placeholder:text-slate-400;
+    @apply text-ink placeholder:text-ink-3;
+  }
+  :focus-visible {
+    outline: none;
   }
 }
 
 @layer components {
-  /* Shared form control — preserved for existing components */
+  /* Shared form control: inputs, textareas and selects */
   .field {
-    @apply w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink
-      placeholder:text-ink-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15;
+    @apply w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-sm text-ink shadow-xs
+      transition-[border-color,box-shadow] duration-150
+      placeholder:text-ink-3 hover:border-ink-3/50
+      focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/10
+      disabled:cursor-not-allowed disabled:bg-subtle disabled:text-ink-3;
+  }
+  select.field {
+    @apply pr-8;
   }
   .label {
     @apply mb-1.5 block text-xs font-medium text-ink-2;
   }
   /* Small uppercase section label */
   .eyebrow {
-    @apply text-2xs font-semibold uppercase tracking-wider text-ink-3;
+    @apply text-2xs font-semibold uppercase tracking-[0.08em] text-ink-3;
+  }
+  /* Keyboard focus ring for custom interactive elements */
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 focus-visible:ring-offset-surface;
+  }
+  /* Code / JSON / log blocks */
+  .code-block {
+    @apply rounded-md border border-line bg-subtle p-3 font-mono text-xs text-ink-2;
   }
 
+  /* Landing page only (kept until the landing page is restyled) */
   .font-editorial {
     font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
   }
-
-  /* Light frosted glass surface */
   .glass-light {
     background: rgba(255, 255, 255, 0.72);
     backdrop-filter: blur(20px);
@@ -56,23 +73,47 @@
   }
 }
 
+@layer utilities {
+  /* Thin scrollbar for the dark sidebar */
+  .scrollbar-dark {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+  }
+  .scrollbar-dark::-webkit-scrollbar {
+    width: 6px;
+  }
+  .scrollbar-dark::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-dark::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
+  .animate-shimmer,
+  .animate-pulse-ring {
+    animation: none !important;
+  }
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: #f7f8fb;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.16);
+  background: rgba(11, 21, 48, 0.16);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.28);
+  background: rgba(11, 21, 48, 0.28);
+  background-clip: padding-box;
 }

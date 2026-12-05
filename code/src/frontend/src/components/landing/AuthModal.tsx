@@ -4,6 +4,7 @@ import { X, ShieldCheck, User, Building2, Shield, Eye, EyeOff, ArrowRight, LogOu
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
+import { rememberRoleRequest } from '../../lib/roleRequest';
 import type { AuthMode } from './Navbar';
 
 interface AuthModalProps {
@@ -119,6 +120,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
       const roleKey = res.user?.role as RoleKey;
       const roleLabel = ROLES[roleKey]?.label || res.user?.role;
       if (mode === 'register' && res.user?.requested_role) {
+        rememberRoleRequest(res.user.email, res.user.requested_role);
         const reqLabel = ROLES[res.user.requested_role as RoleKey]?.label || res.user.requested_role;
         addToast(`Account created as ${roleLabel}. ${reqLabel} access requested — pending Admin approval.`, 'info');
       } else {
@@ -172,7 +174,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {mode === 'login'
-                    ? 'Your workspace and dashboard are determined by your verified account.'
+                    ? 'Your role comes from your account, not from a choice here. To pick a role, use Create account.'
                     : 'Choose your RBAC role and register with your work email.'}
                 </p>
               </div>
@@ -288,7 +290,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                     <p className="mt-2 rounded-xl border border-slate-900/[0.06] bg-white/60 px-3 py-1.5 text-[11px] text-slate-600">
                       {selectedRole === 'user'
                         ? selectedMeta.subtitle
-                        : `Starts as AP Processor until an Auditor / Admin approves ${selectedMeta.label} access (or enter an invite code below).`}
+                        : `With a valid invite code you get ${selectedMeta.label} right away. Without one, you start as AP Processor and an Auditor / Admin must approve ${selectedMeta.label} access.`}
                     </p>
                   </div>
 
@@ -437,6 +439,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                 </span>
               </button>
             </form>
+
+            {mode === 'login' && (
+              <div className="mt-4 rounded-2xl border border-slate-900/[0.06] bg-white/60 px-3.5 py-2.5">
+                <p className="text-[11px] font-medium text-slate-700">Demo accounts</p>
+                <ul className="mt-1 space-y-0.5 text-[11px] text-slate-600">
+                  {(ROLE_ORDER as RoleKey[]).map((rk) => (
+                    <li key={rk} className="flex justify-between gap-3">
+                      <span className="font-mono">{rk}@demo.dev</span>
+                      <span>{ROLES[rk].label}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </motion.div>
         </div>
       )}

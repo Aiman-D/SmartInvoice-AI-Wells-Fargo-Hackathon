@@ -3,6 +3,7 @@ import { ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
+import { rememberRoleRequest } from '../../lib/roleRequest';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -55,6 +56,7 @@ export function AuthModal({ forceOpen = false }) {
       setPassword('');
       setInviteCode('');
       if (mode === 'register' && res.user?.requested_role) {
+        rememberRoleRequest(res.user.email, res.user.requested_role);
         addToast(
           `Account created as ${ROLES[res.user.role]?.label || res.user.role}. ${ROLES[res.user.requested_role]?.label || res.user.requested_role} access requested.`,
           'info'
@@ -76,7 +78,7 @@ export function AuthModal({ forceOpen = false }) {
       open={isOpen}
       onClose={forceOpen ? undefined : () => setAuthModalOpen(false)}
       title={mode === 'login' ? `Sign in to ${domainConfig.appName}` : 'Create an account'}
-      subtitle={mode === 'login' ? 'Enter your email and password' : 'Select your RBAC role and register'}
+      subtitle={mode === 'login' ? 'Your role comes from your account. To pick a role, create an account.' : 'Select your RBAC role and register'}
       maxWidth="max-w-md"
     >
       <div className="space-y-4">
@@ -124,7 +126,8 @@ export function AuthModal({ forceOpen = false }) {
               </div>
               {selectedRole !== 'user' && (
                 <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
-                  Without an invite code, new accounts start as AP Processor until an Auditor / Admin approves the role request.
+                  With a valid invite code you get {ROLES[selectedRole].label} right away. Without one, you start as AP Processor until an Auditor / Admin
+                  approves the request.
                 </p>
               )}
             </>
@@ -163,6 +166,20 @@ export function AuthModal({ forceOpen = false }) {
             {mode === 'login' ? 'Sign in' : 'Create account'}
           </Button>
         </form>
+
+        {mode === 'login' && (
+          <div className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-2">
+            <p className="font-medium text-ink">Demo accounts</p>
+            <ul className="mt-1 space-y-0.5">
+              {ROLE_ORDER.map((rk) => (
+                <li key={rk} className="flex justify-between gap-3">
+                  <span className="font-mono">{rk}@demo.dev</span>
+                  <span>{ROLES[rk].label}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <p className="text-center text-xs text-ink-3">
           {mode === 'login' ? "Don't have an account? " : 'Already registered? '}

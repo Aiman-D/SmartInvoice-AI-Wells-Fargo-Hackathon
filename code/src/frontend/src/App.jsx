@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { useApp } from './context/AppContext';
 import { FEATURES } from './config/features';
-import { Sidebar } from './components/layout/Sidebar';
-import { Topbar } from './components/layout/Topbar';
+import { pageMeta } from './config/navigation';
+import { AppShell } from './components/layout/AppShell';
 import { ToastContainer } from './components/ui/ToastContainer';
+import { pageTransition } from './components/ui/motion';
 import { AiChatDrawer } from './components/features/AiChatDrawer';
 import { AuthModal } from './components/features/AuthModal';
 import { ProcessorDashboardPage } from './pages/ProcessorDashboardPage';
@@ -28,42 +30,43 @@ export default function App() {
     if (showLanding || mustLogin) {
       document.title = 'SmartInvoice AI — Intelligent Invoice Validation & Payment Automation';
     } else if (domainConfig?.appName) {
-      document.title = `${domainConfig.appName} · ${roleConfig.portalTitle}`;
+      const page = pageMeta(activeTab).label;
+      document.title = `${page} · ${domainConfig.appName}`;
     }
-  }, [domainConfig?.appName, roleConfig.portalTitle, showLanding, mustLogin]);
+  }, [domainConfig?.appName, roleConfig.portalTitle, showLanding, mustLogin, activeTab]);
 
   if (showLanding || mustLogin) {
     return (
-      <>
+      <MotionConfig reducedMotion="user">
         <LandingPage />
         <ToastContainer />
-      </>
+      </MotionConfig>
     );
   }
 
   const can = (tabId) => !FEATURES.RBAC_VIEWS || roleConfig.allowedTabs.includes(tabId);
 
   return (
-    <div className="flex min-h-screen bg-canvas text-ink">
-      <Sidebar />
-      <div className="flex flex-1 flex-col min-w-0">
-        <Topbar />
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8 md:py-8">
-          {activeRole === 'user' && activeTab === 'processor-dashboard' && <ProcessorDashboardPage />}
-          {activeRole === 'company' && activeTab === 'approver-dashboard' && <ApproverDashboardPage />}
-          {activeRole === 'admin' && activeTab === 'admin-dashboard' && <AdminDashboardPage />}
+    <MotionConfig reducedMotion="user">
+      <AppShell>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={activeTab} {...pageTransition}>
+            {activeRole === 'user' && activeTab === 'processor-dashboard' && <ProcessorDashboardPage />}
+            {activeRole === 'company' && activeTab === 'approver-dashboard' && <ApproverDashboardPage />}
+            {activeRole === 'admin' && activeTab === 'admin-dashboard' && <AdminDashboardPage />}
 
-          {can('invoice-process') && activeTab === 'invoice-process' && <ProcessInvoicePage />}
-          {can('invoice-case') && activeTab === 'invoice-case' && <CaseDetailPage />}
-          {can('invoice-exceptions') && activeTab === 'invoice-exceptions' && <ExceptionQueuePage />}
-          {can('invoice-attack') && activeTab === 'invoice-attack' && <AttackPage />}
-          {can('invoice-integrations') && activeTab === 'invoice-integrations' && <IntegrationsPage />}
-          {can('invoice-scale') && activeTab === 'invoice-scale' && <ScalePage />}
-          {can('invoice-dial') && activeTab === 'invoice-dial' && <AutomationDialPage />}
-          {can('invoice-controls') && activeTab === 'invoice-controls' && <ControlsAuditPage />}
-          {can('invoice-eval') && activeTab === 'invoice-eval' && <EvaluationPage />}
-        </main>
-      </div>
+            {can('invoice-process') && activeTab === 'invoice-process' && <ProcessInvoicePage />}
+            {can('invoice-case') && activeTab === 'invoice-case' && <CaseDetailPage />}
+            {can('invoice-exceptions') && activeTab === 'invoice-exceptions' && <ExceptionQueuePage />}
+            {can('invoice-attack') && activeTab === 'invoice-attack' && <AttackPage />}
+            {can('invoice-integrations') && activeTab === 'invoice-integrations' && <IntegrationsPage />}
+            {can('invoice-scale') && activeTab === 'invoice-scale' && <ScalePage />}
+            {can('invoice-dial') && activeTab === 'invoice-dial' && <AutomationDialPage />}
+            {can('invoice-controls') && activeTab === 'invoice-controls' && <ControlsAuditPage />}
+            {can('invoice-eval') && activeTab === 'invoice-eval' && <EvaluationPage />}
+          </motion.div>
+        </AnimatePresence>
+      </AppShell>
       {FEATURES.AI_COPILOT && (
         <AiChatDrawer
           contextSummary={`Role: ${activeRole}, Active view: ${activeTab}, Domain: ${domainConfig.domainLabel}`}
@@ -71,6 +74,6 @@ export default function App() {
       )}
       {FEATURES.AUTH && <AuthModal forceOpen={mustLogin} />}
       <ToastContainer />
-    </div>
+    </MotionConfig>
   );
 }
