@@ -12,8 +12,12 @@ from app.core.security import (
 )
 from app.services.db import db_session
 from app.services.audit import audit_log
+from app.services import better_auth
 
 router = APIRouter(prefix="/auth", tags=["Auth & RBAC"])
+
+# password_hash value for accounts whose password is held by BetterAuth (never verifies locally)
+_EXTERNAL = "better-auth"
 
 RoleType = Literal["user", "company", "admin"]
 
@@ -93,11 +97,26 @@ class UpdateRoleRequest(BaseModel):
     role: RoleType
 
 
+async def _check_password(user: Dict[str, Any], password: str) -> bool:
+    if not settings.AUTH_SERVICE_URL:
+        return verify_password(password, user["password_hash"])
+    if user["password_hash"] == _EXTERNAL:
+        return await better_auth.sign_in(user["email"], password)
+    # Account created before BetterAuth (including the seeded demo users): check the old hash once, then move it.
+    if not verify_password(password, user["password_hash"]):
+        return False
+    if not await better_auth.sign_in(user["email"], password):
+        await better_auth.sign_up(user["name"], user["email"], password)
+    with db_session() as conn:
+        conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (_EXTERNAL, user["email"]))
+    return True
+
+
 @router.post("/login")
 async def login(payload: LoginRequest):
     email = payload.email.strip().lower()
     user = get_user_by_email(email)
-    if not user or not verify_password(payload.password, user["password_hash"]):
+    if not user or not await _check_password(user, payload.password):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     audit_log.log("auth", f"Signed in as {user['role']}", actor=email, severity="info")
     return _issue_for_user(user)
@@ -114,8 +133,10 @@ async def register(payload: RegisterRequest):
         "role": "user",
         "org": payload.org.strip() or "Individual Member",
         "status": "active",
-        "password_hash": hash_password(payload.password),
+        "password_hash": _EXTERNAL if settings.AUTH_SERVICE_URL else hash_password(payload.password),
     }
+    if settings.AUTH_SERVICE_URL:
+        await better_auth.sign_up(user["name"], email, payload.password)
     with db_session() as conn:
         conn.execute(
             "INSERT INTO users (email, name, role, org, status, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
