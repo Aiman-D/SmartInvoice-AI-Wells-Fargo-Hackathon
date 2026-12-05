@@ -839,8 +839,8 @@ Team T21. Members are listed in `submission.yaml`.
 
 | Member | Role |
 |---|---|
-| [Aiman-D](https://github.com/Aiman-D) | Agent pipeline, rules engine, AI features, security, scale and architecture |
-| [EswarGorantla](https://github.com/EswarGorantla) | Email notifications |
-| [mannat-07](https://github.com/mannat-07) | Authentication, role-based access and UI integration |
-| [bhavyagutta1](https://github.com/bhavyagutta1) | Frontend dashboards and workflows |
-| [notprayasmitra](https://github.com/notprayasmitra) | Scale & reliability page, spending insights and UI |
+| [Aiman-D](https://github.com/Aiman-D) | Lead engineer: LangGraph agent pipeline, rules engine and 28 checks, AI readers and review agent, guardrails and security, Postgres/cloud deployment, scale and caching, evaluation and architecture |
+| [EswarGorantla](https://github.com/EswarGorantla) | Email notifications: policy engine, SMTP/Resend/mock delivery, ledger, retries and mail composer |
+| [mannat-07](https://github.com/mannat-07) | Role-based access: role-isolated sign-up and login, per-role dashboards, landing page, approver learning and vendor draft UI integration |
+| [bhavyagutta1](https://github.com/bhavyagutta1) | Frontend design: dashboard and workflow redesign, style guide, frontend tests |
+| [notprayasmitra](https://github.com/notprayasmitra) | BetterAuth sign-in service and page routing, Scale & reliability page, batch metrics, vendor spending, homepage and UI polish |
