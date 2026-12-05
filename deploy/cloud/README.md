@@ -4,14 +4,16 @@ The same image as the local Docker run, with Postgres instead of SQLite, several
 balancer, and Prometheus and Grafana for observability.
 
 ```bash
-cp .env.example .env          # POSTGRES_PASSWORD, JWT_SECRET, GRAFANA_ADMIN_PASSWORD (never commit .env)
 docker compose up -d --build --scale app=2
 ```
+
+No setup needed: it uses fixed demo passwords. For a real deployment, copy `.env.example` to `.env` and set
+strong `POSTGRES_PASSWORD`, `JWT_SECRET` and `GRAFANA_ADMIN_PASSWORD` (never commit `.env`).
 
 | Service | Address | Notes |
 |---|---|---|
 | App (nginx) | http://localhost:8080 | Round-robins across every `app` replica |
-| Grafana | http://localhost:3000 | Sign in as `admin` with `GRAFANA_ADMIN_PASSWORD`; dashboard "SmartInvoice" |
+| Grafana | http://localhost:3000 | Sign in as `admin` / `smartinvoice`; dashboard "SmartInvoice" |
 | Prometheus | http://localhost:9090 | Finds each replica through Docker DNS |
 | Postgres | internal only | On a network with no route out and no published port |
 
@@ -26,7 +28,7 @@ schemas, not a superuser.
   `ALLOW_DEMO_ROLE_SWITCH=true`.
 - **Scale:** no state is kept in the app container. Advisory locks keep case ids and the audit hash chain
   unique when replicas write at once, and schema setup runs one replica at a time.
-- **Security:** secrets only from `.env` and required at start, TLS to remote databases, 15 s statement timeout,
+- **Security:** demo passwords by default and overridable from `.env`, TLS to remote databases, 15 s statement timeout,
   pooled connections, nginx security headers, `/metrics` not reachable through nginx, rate limits keyed on the
   real client IP (`TRUST_PROXY_HEADERS`, set only because nginx is the only way in).
 - **Observability:** `X-Request-ID` on every response and log line, `/api/health/ready` (database round trip and
