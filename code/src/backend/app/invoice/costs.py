@@ -22,6 +22,31 @@ PRICES = {
 }
 
 
+# Which document a pipeline step's model calls are spent on. Steps that read both documents together are
+# "cross_check"; calls made outside a labelled step (older cases, ad-hoc calls) are "other".
+DOCUMENTS = ("invoice", "work_order", "cross_check", "other")
+STAGE_DOCUMENT = {
+    "extract_invoice": "invoice", "vision_assist": "invoice", "screen_text": "invoice",
+    "work_order": "work_order",
+    "match_lines": "cross_check", "analyse_notes": "cross_check", "reconcile_notes": "cross_check",
+}
+
+
+def _usd(model: str, input_tokens: int, output_tokens: int) -> float:
+    price = PRICES.get(model, {"input": 0.0, "output": 0.0})
+    return input_tokens * price["input"] / 1_000_000 + output_tokens * price["output"] / 1_000_000
+
+
+def _by_document(records: list[dict]) -> dict[str, dict]:
+    out = {d: {"calls": 0, "input_tokens": 0, "output_tokens": 0} for d in DOCUMENTS}
+    for record in records:
+        row = out[STAGE_DOCUMENT.get(str(record.get("stage") or ""), "other")]
+        row["calls"] += 1
+        row["input_tokens"] += int(record.get("input_tokens") or 0)
+        row["output_tokens"] += int(record.get("output_tokens") or 0)
+    return out
+
+
 def _manual_usd() -> float:
     return round(MINUTES_PER_INVOICE / 60 * HOURLY_RATE_USD, 2)
 
@@ -37,12 +62,11 @@ def summarize(records: list[dict], steps: list[dict] | None = None,
         })
         input_tokens = int(record.get("input_tokens") or 0)
         output_tokens = int(record.get("output_tokens") or 0)
-        price = PRICES.get(key[1], {"input": 0.0, "output": 0.0})
         row["calls"] += 1
         row["input_tokens"] += input_tokens
         row["output_tokens"] += output_tokens
         row["ms"] += float(record.get("ms") or 0.0)
-        row["usd"] += input_tokens * price["input"] / 1_000_000 + output_tokens * price["output"] / 1_000_000
+        row["usd"] += _usd(key[1], input_tokens, output_tokens)
     grouped = sorted(by_model.values(), key=lambda row: (row["provider"], row["model"]))
     for row in grouped:
         row["ms"] = round(row["ms"], 3)
@@ -54,6 +78,7 @@ def summarize(records: list[dict], steps: list[dict] | None = None,
         "input_tokens": sum(int(record.get("input_tokens") or 0) for record in records),
         "output_tokens": sum(int(record.get("output_tokens") or 0) for record in records),
         "by_model": grouped,
+        "by_document": _by_document(records),
         "usd": round(sum(row["usd"] for row in grouped), 6),
         "basis": BASIS,
     }
@@ -111,5 +136,91 @@ def aggregate(cases: list[dict]) -> dict[str, Any]:
             "avg_ms": round(sum(review_ms) / len(review_ms), 3) if reviews else 0.0,
         },
         "prices": {model: dict(price) for model, price in PRICES.items()},
+        "basis": BASIS,
+    }
+
+
+def _add_models(into: dict[tuple[str, str], dict], by_model: list[dict]) -> None:
+    for m in by_model or []:
+        key = (str(m.get("provider", "")), str(m.get("model", "")))
+        row = into.setdefault(key, {"provider": key[0], "model": key[1], "calls": 0,
+                                    "input_tokens": 0, "output_tokens": 0, "usd": 0.0})
+        row["calls"] += int(m.get("calls") or 0)
+        row["input_tokens"] += int(m.get("input_tokens") or 0)
+        row["output_tokens"] += int(m.get("output_tokens") or 0)
+        row["usd"] += float(m.get("usd") or 0.0)
+
+
+def _models_out(by_model: dict[tuple[str, str], dict]) -> list[dict]:
+    rows = sorted(by_model.values(), key=lambda r: (-(r["input_tokens"] + r["output_tokens"]), r["provider"], r["model"]))
+    return [{**r, "usd": round(r["usd"], 6)} for r in rows]
+
+
+def _case_documents(cost: dict) -> dict[str, dict]:
+    """Per-document tokens of one case. Cases costed before step tagging put everything under "other"."""
+    docs = cost.get("by_document")
+    if isinstance(docs, dict):
+        return {d: {k: int((docs.get(d) or {}).get(k) or 0) for k in ("calls", "input_tokens", "output_tokens")}
+                for d in DOCUMENTS}
+    out = {d: {"calls": 0, "input_tokens": 0, "output_tokens": 0} for d in DOCUMENTS}
+    out["other"] = {"calls": int(cost.get("llm_calls") or 0), "input_tokens": int(cost.get("input_tokens") or 0),
+                    "output_tokens": int(cost.get("output_tokens") or 0)}
+    return out
+
+
+def token_usage(cases: list[dict], job_id: str | None = None) -> dict[str, Any]:
+    """Input/output tokens per model, per document and per work order + invoice, over all cases or one batch job.
+    Also lists the batch jobs that have cases on file so the UI can switch between them."""
+    from .rules import val
+
+    batches: dict[str, dict] = {}
+    rows, by_model = [], {}
+    by_document = {d: {"calls": 0, "input_tokens": 0, "output_tokens": 0} for d in DOCUMENTS}
+    for case in cases:  # newest first
+        cost = case.get("cost")
+        if not isinstance(cost, dict):
+            continue
+        cin, cout = int(cost.get("input_tokens") or 0), int(cost.get("output_tokens") or 0)
+        jid = case.get("job_id")
+        if jid:
+            b = batches.setdefault(jid, {"job_id": jid, "cases": 0, "input_tokens": 0, "output_tokens": 0,
+                                         "first_at": case.get("created_at"), "last_at": case.get("created_at")})
+            b["cases"] += 1
+            b["input_tokens"] += cin
+            b["output_tokens"] += cout
+            b["first_at"] = min(filter(None, [b["first_at"], case.get("created_at")]), default=None)
+            b["last_at"] = max(filter(None, [b["last_at"], case.get("created_at")]), default=None)
+        if job_id and jid != job_id:
+            continue
+        docs = _case_documents(cost)
+        for d, v in docs.items():
+            for k in v:
+                by_document[d][k] += v[k]
+        _add_models(by_model, cost.get("by_model") or [])
+        wf = (case.get("work_order") or {}).get("fields") or {}
+        inf = (case.get("invoice") or {}).get("fields") or {}
+        rows.append({
+            "case_id": case.get("id"), "job_id": jid, "created_at": case.get("created_at"),
+            "wo": val(wf.get("wo_number")) or val(inf.get("wo_reference")),
+            "invoice_number": val(inf.get("invoice_number")),
+            "classification": case.get("classification"),
+            "llm_calls": int(cost.get("llm_calls") or 0), "input_tokens": cin, "output_tokens": cout,
+            "usd": float(cost.get("usd") or 0.0), "by_document": docs,
+            "models": [{"provider": m.get("provider"), "model": m.get("model"),
+                        "input_tokens": int(m.get("input_tokens") or 0), "output_tokens": int(m.get("output_tokens") or 0)}
+                       for m in cost.get("by_model") or []],
+        })
+    models = _models_out(by_model)
+    return {
+        "job_id": job_id,
+        "cases": len(rows),
+        "llm_calls": sum(r["llm_calls"] for r in rows),
+        "input_tokens": sum(r["input_tokens"] for r in rows),
+        "output_tokens": sum(r["output_tokens"] for r in rows),
+        "usd": round(sum(r["usd"] for r in rows), 6),
+        "by_model": models,
+        "by_document": by_document,
+        "rows": rows,
+        "batches": sorted(batches.values(), key=lambda b: b["last_at"] or "", reverse=True),
         "basis": BASIS,
     }

@@ -48,6 +48,12 @@ CREATE TABLE IF NOT EXISTS approver_lessons (
     active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS learning_settings (
     key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);
+CREATE TABLE IF NOT EXISTS job_runs (
+    id TEXT PRIMARY KEY, root_job_id TEXT, kind TEXT NOT NULL, status TEXT NOT NULL, actor TEXT,
+    created_at TEXT, started_at TEXT, finished_at TEXT, duration_s REAL, total INTEGER, done INTEGER,
+    failed INTEGER, workers INTEGER, throughput_per_min REAL, p50_ms REAL, p95_ms REAL, accuracy REAL,
+    stp_rate REAL, error TEXT, params_json TEXT, input_tokens INTEGER, output_tokens INTEGER,
+    llm_calls INTEGER, tokens_json TEXT);
 """
 
 
@@ -70,6 +76,12 @@ def _conn():
     for col in ("vendor_id", "vendor_name", "source"):  # databases created before vendor spending existed
         try:
             conn.execute(f"ALTER TABLE invoice_cases ADD COLUMN {col} TEXT")  # noqa: S608 - fixed names
+        except Exception:  # noqa: BLE001 - column already there
+            pass
+    for col, typ in (("input_tokens", "INTEGER"), ("output_tokens", "INTEGER"), ("llm_calls", "INTEGER"),
+                     ("tokens_json", "TEXT")):  # job_runs created before token tracking
+        try:
+            conn.execute(f"ALTER TABLE job_runs ADD COLUMN {col} {typ}")  # noqa: S608 - fixed names
         except Exception:  # noqa: BLE001 - column already there
             pass
     conn.execute("CREATE INDEX IF NOT EXISTS idx_invoice_cases_vendor ON invoice_cases(vendor_id)")
@@ -544,3 +556,40 @@ def save_setting(key: str, value: str, actor: str) -> None:
     with session() as c:
         c.execute("INSERT OR REPLACE INTO learning_settings (key, value, updated_at, updated_by) VALUES (?,?,?,?)",
                   (key, value, now(), actor))
+
+
+# ------------------------------------------------------------------ batch job metrics history
+_JOB_RUN_COLS = ("id", "root_job_id", "kind", "status", "actor", "created_at", "started_at", "finished_at",
+                 "duration_s", "total", "done", "failed", "workers", "throughput_per_min", "p50_ms", "p95_ms",
+                 "accuracy", "stp_rate", "error", "params_json", "input_tokens", "output_tokens", "llm_calls",
+                 "tokens_json")
+
+
+def save_job_run(rec: dict) -> None:
+    """Keep a summary of a finished batch job so its metrics outlive the in-memory job list."""
+    row = {k: rec.get(k) for k in _JOB_RUN_COLS}
+    row["params_json"] = json.dumps(rec.get("params") or {})
+    row["tokens_json"] = json.dumps(rec.get("tokens_by_model") or [])
+    with session() as c:
+        c.execute("INSERT OR REPLACE INTO job_runs (" + ", ".join(_JOB_RUN_COLS) + ") VALUES ("
+                  + ",".join("?" * len(_JOB_RUN_COLS)) + ")", tuple(row[k] for k in _JOB_RUN_COLS))
+
+
+def list_job_runs(kind: Optional[str] = None, limit: int = 50) -> list[dict]:
+    """Finished batch jobs, newest first."""
+    q = "SELECT " + ", ".join(_JOB_RUN_COLS) + " FROM job_runs"
+    args: list = []
+    if kind:
+        q += " WHERE kind = ?"
+        args.append(kind)
+    q += " ORDER BY finished_at DESC, id DESC LIMIT ?"
+    args.append(max(1, min(int(limit), 500)))
+    with session() as c:
+        rows = c.execute(q, args).fetchall()
+    out = []
+    for r in rows:
+        d = dict(zip(_JOB_RUN_COLS, r))
+        d["params"] = json.loads(d.pop("params_json") or "{}")
+        d["tokens_by_model"] = json.loads(d.pop("tokens_json") or "[]")
+        out.append(d)
+    return out

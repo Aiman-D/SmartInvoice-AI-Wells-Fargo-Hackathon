@@ -7,6 +7,7 @@ import { ErrorBanner } from '../components/ui/States';
 import { BackendRequired, useBackendReady, pct } from '../components/invoice/shared';
 import { useJob, JobProgress } from '../components/invoice/useJob';
 import { CostSummaryCard } from '../components/invoice/CostPanel';
+import { TokenUsageCard } from '../components/invoice/TokenUsage';
 
 const num = (v, d = 0) => (typeof v === 'number' ? v.toFixed(d) : 'n/a');
 
@@ -17,6 +18,8 @@ export function ScalePage() {
   const [arch, setArch] = useState(null);
   const [missing, setMissing] = useState('');
   const [costRefresh, setCostRefresh] = useState(0);
+  const [useAi, setUseAi] = useState(false);
+  const [tokenJob, setTokenJob] = useState('');
 
   const refresh = async () => {
     setCostRefresh((n) => n + 1);
@@ -27,7 +30,11 @@ export function ScalePage() {
     refresh();
     invoiceApi.opsArchitecture().then(setArch).catch(() => setArch(null));
   }, [ready]);
-  useEffect(() => { if (job?.status === 'done') refresh(); }, [job?.status]);
+  useEffect(() => {
+    if (job?.status !== 'done' && job?.status !== 'failed') return;
+    if (job.kind === 'samples') setTokenJob(job.id);
+    refresh();
+  }, [job?.status]);
 
   const controls = Array.isArray(arch) ? arch : arch?.controls || arch?.scale_controls || [];
   const cache = metrics?.cache || {};
@@ -40,11 +47,21 @@ export function ScalePage() {
           {(error || missing) && <ErrorBanner message={error || missing} />}
           <Card title="Run a batch job" subtitle="Jobs run on a worker pool; progress refreshes every second.">
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" loading={running} onClick={() => start({ kind: 'samples' })}><Play /> Process 20 samples</Button>
+              <Button size="sm" loading={running} onClick={() => start({ kind: 'samples', use_ai: useAi })}><Play /> Process 20 samples</Button>
               <Button size="sm" variant="secondary" disabled={running} onClick={() => start({ kind: 'bench', n: 200 })}><Play /> Bench 200</Button>
               <Button size="sm" variant="secondary" disabled={running} onClick={() => start({ kind: 'bench', n: 1000 })}><Play /> Bench 1,000</Button>
             </div>
+            <label className="mt-3 flex w-fit items-center gap-2 text-xs text-ink-2">
+              <input type="checkbox" checked={useAi} disabled={running} onChange={(e) => setUseAi(e.target.checked)} className="h-3.5 w-3.5 accent-current" />
+              Use AI models for sample batches (meters input / output tokens)
+            </label>
             <div className="mt-4"><JobProgress job={job} /></div>
+            {job?.kind === 'samples' && (
+              <p className="mt-2 text-2xs text-ink-3 tabular">
+                Tokens so far: {(job.input_tokens || 0).toLocaleString()} in / {(job.output_tokens || 0).toLocaleString()} out
+                {' '}across {(job.llm_calls || 0).toLocaleString()} model calls
+              </p>
+            )}
           </Card>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <StatCard label="Throughput / min" value={num(job?.throughput_per_min)} />
@@ -52,6 +69,7 @@ export function ScalePage() {
             <StatCard label="p95 latency (ms)" value={num(job?.p95_ms)} />
             <StatCard label="Cache hit rate" value={pct(cache.hit_rate)} delta={cache.entries !== undefined ? `${cache.hits ?? 0} hits, ${cache.misses ?? 0} misses, ${cache.entries} entries` : undefined} />
           </div>
+          <TokenUsageCard jobId={tokenJob} refreshKey={costRefresh} />
           <CostSummaryCard refreshKey={costRefresh} />
           <div className="grid gap-6 lg:grid-cols-2">
             <Card title="Metrics snapshot" action={<Button size="xs" variant="secondary" onClick={refresh}>Refresh</Button>}>

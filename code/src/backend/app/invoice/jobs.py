@@ -78,7 +78,8 @@ def start_job(kind: str, params: Optional[dict] = None, actor: str = "system",
            "actor": actor, "params": params,
            "total": params.get("n", 0) if kind == "bench" else 0, "done": 0, "failed": 0,
            "created_at": _now(), "started_at": None, "finished_at": None, "throughput_per_min": 0.0,
-           "p50_ms": None, "p95_ms": None, "result": None, "error": None}
+           "p50_ms": None, "p95_ms": None, "input_tokens": 0, "output_tokens": 0, "llm_calls": 0,
+           "result": None, "error": None}
     with _lock:
         _jobs[job["id"]] = job
         _order.append(job["id"])
@@ -112,6 +113,26 @@ def retry_job(job_id: str, actor: str = "system") -> dict:
         raise LookupError(f"Job {job_id} not found")
     return start_job(orig["kind"], dict(orig.get("params") or {}), actor=actor,
                      root_job_id=orig.get("root_job_id") or orig["id"])
+
+
+def history(kind: Optional[str] = None, limit: int = 50) -> dict:
+    """Finished jobs (newest first) plus a roll-up of their metrics."""
+    from app.invoice import repository as repo
+    runs = repo.list_job_runs(kind, limit)
+
+    def avg(key: str) -> Optional[float]:
+        vals = [r[key] for r in runs if isinstance(r.get(key), (int, float))]
+        return round(sum(vals) / len(vals), 3) if vals else None
+
+    ok = sum(1 for r in runs if r["status"] == "done" and not r.get("failed"))
+    summary = {"runs": len(runs), "succeeded": ok, "success_rate": round(ok / len(runs), 3) if runs else None,
+               "items_processed": sum(r.get("done") or 0 for r in runs),
+               "items_failed": sum(r.get("failed") or 0 for r in runs),
+               "avg_throughput_per_min": avg("throughput_per_min"), "avg_p50_ms": avg("p50_ms"),
+               "avg_p95_ms": avg("p95_ms"), "avg_accuracy": avg("accuracy"),
+               "input_tokens": sum(r.get("input_tokens") or 0 for r in runs),
+               "output_tokens": sum(r.get("output_tokens") or 0 for r in runs)}
+    return {"runs": runs, "summary": summary}
 
 
 def reset() -> None:
@@ -151,7 +172,24 @@ def _run(job: dict) -> None:
             if job["kind"] == "samples":
                 job["throughput_per_min"] = round(job["done"] / elapsed * 60, 1)
             job["finished_at"] = _now()
+            job["duration_s"] = round(elapsed, 2)
         metrics.inc("jobs_finished_total")
+        _record_history(job)
+
+
+def _record_history(job: dict) -> None:
+    """Persist the job's headline metrics for the admin history view. Never fails the job."""
+    try:
+        from app.invoice import repository as repo
+        with _lock:
+            rec = {k: v for k, v in job.items() if not k.startswith("_") and k != "result"}
+            result = job.get("result") or {}
+        m = result.get("metrics") or {}
+        rec.update(workers=result.get("workers"), accuracy=m.get("accuracy"), stp_rate=m.get("stp_rate"),
+                   tokens_by_model=result.get("tokens_by_model") or [])
+        repo.save_job_run(rec)
+    except Exception:  # noqa: BLE001 - history is best-effort
+        pass
 
 
 def _run_samples(job: dict) -> dict:
@@ -165,6 +203,7 @@ def _run_samples(job: dict) -> dict:
     expected = agent._expected()
     rows: list[dict] = []
     times: list[float] = []
+    by_model: dict[str, dict] = {}
 
     def one(wo: str) -> None:
         t = time.perf_counter()
@@ -174,11 +213,23 @@ def _run_samples(job: dict) -> dict:
             case = asyncio.run(agent.process_case(inv_b, inv_name, wo_b, wo_name, use_ai=use_ai,
                                                   actor=job["actor"], dedup_scope=scope, job_id=job["id"]))
             exp = (expected.get(wo) or {}).get("expected")
+            cost = case.get("cost") or {}
             row = {"wo": wo, "classification": case["classification"], "expected": exp,
                    "match": case["classification"] == exp if exp else None, "route": case["decision"]["route"],
-                   "confidence": case["confidence"], "case_id": case["id"]}
+                   "confidence": case["confidence"], "case_id": case["id"],
+                   "input_tokens": int(cost.get("input_tokens") or 0),
+                   "output_tokens": int(cost.get("output_tokens") or 0)}
             with _lock:
                 rows.append(row)
+                job["input_tokens"] += row["input_tokens"]
+                job["output_tokens"] += row["output_tokens"]
+                job["llm_calls"] += int(cost.get("llm_calls") or 0)
+                for m in cost.get("by_model") or []:
+                    key = f"{m.get('provider', '')}/{m.get('model', '')}"
+                    agg = by_model.setdefault(key, {"provider": m.get("provider"), "model": m.get("model"),
+                                                    "calls": 0, "input_tokens": 0, "output_tokens": 0})
+                    for k in ("calls", "input_tokens", "output_tokens"):
+                        agg[k] += int(m.get(k) or 0)
         except Exception as exc:  # noqa: BLE001
             from app.invoice import notifications
             notifications.notify_processing_failed(
@@ -203,7 +254,8 @@ def _run_samples(job: dict) -> dict:
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(one, pairs))
     rows.sort(key=lambda r: r["wo"])
-    return {"rows": rows, "metrics": agent.compute_metrics(rows), "workers": workers}
+    return {"rows": rows, "metrics": agent.compute_metrics(rows), "workers": workers,
+            "tokens_by_model": sorted(by_model.values(), key=lambda m: -(m["input_tokens"] + m["output_tokens"]))}
 
 
 def _run_bench(job: dict) -> dict:

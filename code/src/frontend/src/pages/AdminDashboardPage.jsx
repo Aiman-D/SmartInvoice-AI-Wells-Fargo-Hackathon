@@ -8,6 +8,7 @@ import { ROLES, ROLE_ORDER } from '../config/roleConfig';
 import { OutcomeButton } from '../components/invoice/OutcomeButton';
 import { VendorRiskCard } from '../components/invoice/VendorRisk';
 import { VendorSpendCard } from '../components/invoice/VendorSpend';
+import { BatchMetricsHistory } from '../components/invoice/BatchMetricsHistory';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
@@ -314,6 +315,7 @@ export function AdminDashboardPage() {
             </Card>
           </div>
 
+          <BatchMetricsHistory refreshKey={refreshKey} />
           <VendorSpendCard view="admin" refreshKey={refreshKey} />
           <VendorRiskCard refreshKey={refreshKey} />
         </>
