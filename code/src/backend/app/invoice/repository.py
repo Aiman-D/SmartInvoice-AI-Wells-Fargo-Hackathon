@@ -81,10 +81,18 @@ def session() -> _Session:
     return _Session()
 
 
+def _serialise(c, name: str) -> None:
+    """SQLite sessions already hold a process-wide lock. On Postgres several replicas may write at once, so
+    take a transaction-scoped advisory lock for the read-then-write sections (case ids, audit chain)."""
+    if hasattr(c, "advisory_lock"):
+        c.advisory_lock(name)
+
+
 def next_case_id() -> str:
     """Reserve the next id by inserting a placeholder row inside the (globally locked) session, so
     parallel workers can never receive the same id. save_case later replaces the placeholder."""
     with session() as c:
+        _serialise(c, "smartinvoice.case_id")
         row = c.execute("SELECT MAX(n) FROM (SELECT MAX(CAST(SUBSTR(id, 6) AS INTEGER)) AS n FROM invoice_cases "
                         "UNION ALL SELECT MAX(CAST(SUBSTR(case_id, 6) AS INTEGER)) FROM case_audit "
                         "WHERE case_id LIKE 'CASE-%')").fetchone()
@@ -253,7 +261,8 @@ def audit_append(case_id: Optional[str], actor: str, event: str, detail: Optiona
     """Append one row; its hash covers the previous row's hash, so any later edit breaks the chain."""
     detail_json = json.dumps(_redact(detail or {}), sort_keys=True, default=str)
     ts = now()
-    with session() as c:  # db_session holds a global lock, so the read-then-insert is atomic
+    with session() as c:  # one writer at a time (global lock on SQLite, advisory lock on Postgres)
+        _serialise(c, "smartinvoice.audit_chain")
         last = c.execute("SELECT hash FROM case_audit ORDER BY seq DESC LIMIT 1").fetchone()
         prev = last[0] if last else GENESIS
         h = _entry_hash(prev, case_id, ts, actor, event, detail_json)
