@@ -349,3 +349,31 @@ def test_manual_preview_and_test_send_work_in_demo_mailbox(client, monkeypatch):
     r = client.post("/api/notifications/test", json={"event_type": "authorised_payment_ready"},
                     headers=_headers(client, "company"))
     assert r.status_code == 200 and r.json()["status"] == "sent"
+
+
+def test_manual_email_for_a_case_goes_to_the_same_contact_as_its_automatic_email(client, monkeypatch):
+    """Preview, test send and retry for a case reuse the location-routed contact of the case's own email."""
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "mock")
+    monkeypatch.setattr(settings, "EMAIL_TEST_RECIPIENT", "")
+    for attr in ("EMAIL_RECIPIENTS_FINANCE", "EMAIL_RECIPIENTS_APPROVERS", "EMAIL_RECIPIENTS_REVIEWERS",
+                 "EMAIL_RECIPIENTS_DISCREPANCY"):
+        monkeypatch.setattr(settings, attr, "", raising=False)
+    case = repo.save_case({"id": repo.next_case_id(), "status": "exception", "classification": "Dispute"})
+    repo.create_notification({
+        "dedup_key": None, "case_id": case["id"], "job_id": None, "event_type": "discrepancy_or_missing_info",
+        "reason": "Dispute", "delivery_mode": "mock", "is_test": True, "provider": "mock",  # mock mode marks it test
+        "to": ["facilities.westmarket@abc-corp.example"], "cc": [], "subject": "s", "body_preview": "b",
+        "status": "sent", "attempts": 1, "max_attempts": 3, "last_error": None, "triggered_by": "agent"})
+    routed = ["facilities.westmarket@abc-corp.example"]
+    p = notifications.preview_notification("discrepancy_or_missing_info", case_id=case["id"])
+    assert p["intended_recipients"] == routed
+    assert notifications.resolve_recipients("discrepancy_or_missing_info", case_id=case["id"])[0] == routed
+    # a case without its own email, or a different event, still falls back to the demo contact for the role
+    assert notifications.resolve_recipients("discrepancy_or_missing_info")[0] != routed
+    r = client.post("/api/notifications/test", json={"event_type": "discrepancy_or_missing_info", "case_id": case["id"]},
+                    headers=_headers(client, "company"))
+    assert r.status_code == 200 and r.json()["to"] == routed
+    # a later manual send to someone else doesn't change where the case's email is routed
+    notifications.dispatch_notification("discrepancy_or_missing_info", case_id=case["id"], to_override=["other@abc-corp.example"],
+                                        is_test=True, actor="tester", async_dispatch=False)
+    assert notifications.resolve_recipients("discrepancy_or_missing_info", case_id=case["id"])[0] == routed
