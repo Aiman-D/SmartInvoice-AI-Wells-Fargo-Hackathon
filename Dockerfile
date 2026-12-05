@@ -12,6 +12,11 @@ COPY code/src/frontend/ ./
 ENV VITE_API_URL=""
 RUN npm run build
 
+FROM node:22-slim AS auth-builder
+WORKDIR /build/auth
+COPY code/src/auth/package*.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
 FROM python:3.12-slim
 WORKDIR /app
 
@@ -38,6 +43,11 @@ COPY artifacts/holdout ./artifacts/holdout
 COPY docs ./docs
 COPY --from=frontend-builder /build/frontend/dist ./static
 
+# BetterAuth credential service (loopback only; port 8000 stays the single public port)
+COPY --from=auth-builder /usr/local/bin/node /usr/local/bin/node
+COPY code/src/auth ./code/src/auth
+COPY --from=auth-builder /build/auth/node_modules ./code/src/auth/node_modules
+
 # Run as an unprivileged user; only the SQLite data directory is writable
 RUN useradd --system --uid 10001 --no-create-home app \
     && mkdir -p /app/data && chown -R app:app /app/data
@@ -47,4 +57,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "/app/code/src/auth/start-container.sh"]

@@ -10,11 +10,13 @@ import {
   SlidersHorizontal,
   ScrollText,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ROUTES } from '../../config/routes';
 import { useApp } from '../../context/AppContext';
 import { FEATURES } from '../../config/features';
 
 export function Sidebar() {
-  const { activeTab, setActiveTab, domainConfig, health, mockMode, roleConfig, exitToLanding } = useApp();
+  const { activeTab, domainConfig, health, mockMode, roleConfig, exitToLanding } = useApp();
 
   const allItems = [
     { id: 'invoice-dashboard', label: 'Invoice dashboard', icon: Receipt },
@@ -51,9 +53,9 @@ export function Sidebar() {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
-            <button
+            <Link
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
+              to={ROUTES[item.id]}
               aria-current={active ? 'page' : undefined}
               className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
                 active
@@ -63,7 +65,7 @@ export function Sidebar() {
             >
               <Icon className={`h-4 w-4 ${active ? 'text-accent' : 'text-ink-3'}`} />
               {item.label}
-            </button>
+            </Link>
           );
         })}
       </nav>
