@@ -86,6 +86,7 @@ export const invoiceApi = {
   dashboard: () => call('/invoices/dashboard'),
   cost: () => call('/invoices/cost'),
   vendorRisk: () => call('/invoices/vendors/risk'),
+  vendorSpend: () => call('/invoices/vendors/spend'),
   mailbox: () => call('/mock/mailbox'),
   sendMockEmail: (payload) => call('/mock/email/send', { method: 'POST', body: payload }),
   sapPayments: () => call('/mock/sap/payment-requests'),
