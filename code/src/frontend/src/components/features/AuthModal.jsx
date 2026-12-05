@@ -77,7 +77,7 @@ export function AuthModal({ forceOpen = false }) {
       open={isOpen}
       onClose={forceOpen ? undefined : () => setAuthModalOpen(false)}
       title={mode === 'login' ? `Sign in to ${domainConfig.appName}` : 'Create an account'}
-      subtitle={mode === 'login' ? 'Enter your email and password' : 'Select your RBAC role and register'}
+      subtitle={mode === 'login' ? 'Your role comes from your account. To pick a role, create an account.' : 'Select your RBAC role and register'}
       maxWidth="max-w-md"
     >
       <div className="space-y-4">
