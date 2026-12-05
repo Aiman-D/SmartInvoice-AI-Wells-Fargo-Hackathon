@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     INVOICE_WORKERS: int = 4  # threads per background job (bench / batch scoring)
 
     # Email notifications (SMTP or Resend; secrets stay in env, never committed)
-    EMAIL_PROVIDER: str = "unconfigured"  # unconfigured | smtp | resend | mock
+    EMAIL_PROVIDER: str = "mock"  # mock (built-in demo mailbox) | smtp | resend | unconfigured
     EMAIL_LIVE_ENABLED: bool = False
     EMAIL_FROM_ADDRESS: str = ""
     EMAIL_FROM_NAME: str = "SmartInvoice AI"
