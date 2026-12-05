@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Awaitable, Callable, Optional
 
-from app.services import ai_service
+from app.services import ai_service, nemo_rails
 from app.services.guardrails import inspect_and_sanitize
 
 from .rules import chk, val
@@ -58,7 +58,11 @@ async def screen(inv: dict, use_ai: bool, rules_flagged: bool,
         return None, "No vendor text to screen."
     clean = inspect_and_sanitize(text, redact_pii=True)["sanitized_text"]
     try:
-        out = ai_service._extract_json(await (generate or _llm)(f"<vendor_text>{clean}</vendor_text>", SYSTEM))
+        raw = await nemo_rails.guarded(text, lambda: (generate or _llm)(f"<vendor_text>{clean}</vendor_text>", SYSTEM),
+                                       "text screen")
+        if raw is None:
+            return None, "A NeMo guardrail blocked the screen; the rules' text scan applies."
+        out = ai_service._extract_json(raw)
     except Exception as exc:  # noqa: BLE001 - any model problem leaves the rules in charge
         return None, f"AI screen unavailable ({type(exc).__name__}); the rules' text scan applies."
     if out.get("pressure") is not True:
