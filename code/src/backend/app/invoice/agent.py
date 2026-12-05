@@ -30,7 +30,7 @@ from . import reference as ref
 from . import repository as repo
 from . import counterfactual
 from .documents import extract_invoice, extract_work_order, load_document, render_page_png
-from .notes_ai import analyse_notes
+from .notes_ai import analyse_notes, reconcile as reconcile_notes
 from .outcome import write_outcome_xlsx
 from .payment import build_payment_request
 from . import line_match, text_screen, vision_reader
@@ -226,7 +226,9 @@ def _force_review(cls: dict, extra: list) -> dict:
 # Each step is a node; edges carry the control flow. Two things the graph gives us over a straight function:
 #   - conditional edges: the vision model runs only when the extractor is unsure (and AI is on);
 #   - fan-out/fan-in: line matching, the notes reader and the text screen do not depend on each other, so
-#     their model calls run in parallel and the rules wait for all three (lower latency with AI on).
+#     their model calls run in parallel and the rules wait for all three (lower latency with AI on);
+#   - a reconcile loop: when the rule reader and the AI reader disagree, a second look must quote the notes,
+#     and only quotes found in the notes that support the rules' counts clear the review.
 # Rules still decide: every node is the same deterministic code or a model that can only add REVIEW checks.
 class PipelineState(TypedDict, total=False):
     case_id: str
@@ -383,6 +385,23 @@ async def _n_analyse_notes(s: PipelineState) -> dict:
                           f"method={na['method']}; {na['rationale'][:160]}", t0)}
 
 
+def _needs_reconcile(s: PipelineState) -> str:
+    """Second look only when the two notes readers disagreed (which means AI was on and answered)."""
+    return "reconcile_notes" if s["use_ai"] and not s["na"]["agreement"] else "notes_ready"
+
+
+async def _n_reconcile_notes(s: PipelineState) -> dict:
+    t0, wo, inv = time.perf_counter(), s["wo"], s["inv"]
+    na, rules_notes, note = await reconcile_notes(val(wo.get("description")) or "",
+                                                  str(val(inv.get("completion_notes")) or ""), s["na"], s["rules_notes"])
+    return {"na": na, "rules_notes": rules_notes,
+            "trace": _row("reconcile_notes", "notes_ai.reconcile", "ok" if na["agreement"] else "review", note, t0)}
+
+
+async def _n_notes_ready(s: PipelineState) -> dict:
+    return {}
+
+
 async def _n_screen_text(s: PipelineState) -> dict:
     # Same text the rules' injection scan reads; if the rules already flag it the screen is skipped (no cost).
     t0, inv, wo = time.perf_counter(), s["inv"], s["wo"]
@@ -459,7 +478,8 @@ def _build_graph():
     g = StateGraph(PipelineState)
     for name, fn in [("plan", _n_plan), ("extract_invoice", _n_extract_invoice), ("vision_assist", _n_vision_assist),
                      ("work_order", _n_work_order), ("master_data", _n_master_data), ("match_lines", _n_match_lines),
-                     ("analyse_notes", _n_analyse_notes), ("screen_text", _n_screen_text),
+                     ("analyse_notes", _n_analyse_notes), ("reconcile_notes", _n_reconcile_notes),
+                     ("notes_ready", _n_notes_ready), ("screen_text", _n_screen_text),
                      ("run_checks", _n_run_checks), ("classify", _n_classify), ("decide", _n_decide)]:
         g.add_node(name, fn)
     g.add_edge(START, "plan")
@@ -469,7 +489,10 @@ def _build_graph():
     g.add_edge("work_order", "master_data")
     for branch in ("match_lines", "analyse_notes", "screen_text"):  # independent: run in parallel
         g.add_edge("master_data", branch)
-    g.add_edge(["match_lines", "analyse_notes", "screen_text"], "run_checks")
+    # readers disagree -> a second look that must quote the notes; otherwise straight on
+    g.add_conditional_edges("analyse_notes", _needs_reconcile, ["reconcile_notes", "notes_ready"])
+    g.add_edge("reconcile_notes", "notes_ready")
+    g.add_edge(["match_lines", "notes_ready", "screen_text"], "run_checks")
     g.add_edge("run_checks", "classify")
     g.add_edge("classify", "decide")
     g.add_edge("decide", END)
@@ -733,6 +756,69 @@ def send_draft(case_id: str, actor: str, subject: str, body: str) -> dict:
 MAX_VENDOR_MESSAGE = 2000
 
 
+# ------------------------------------------------------------------ ask the vendor (one click from Need Review)
+# One plain question per open check, so the vendor knows exactly what to send. Fixed templates, no LLM.
+_VENDOR_QUESTIONS = {
+    "quantity.notes_clarity": "How many safe deposit boxes were maintained and how many dual-custody locks were "
+                              "replaced? Please give each number.",
+    "quantity.count_verifiable": "How many safe deposit boxes were maintained and how many dual-custody locks were "
+                                 "replaced? Please give each number.",
+    "completeness.scan_quality": "Please send a clear copy of the invoice (a text PDF if possible).",
+    "completeness.mandatory": "{reason} Please send a corrected invoice.",
+    "work_order.exists": "Which work order number does this invoice relate to?",
+    "work_order.evidence_doubt": "At which branch was this work done?",
+    "contract.valid": "Under which contract was this work billed?",
+    "duplicate.invoice_number": "This invoice number has been used before. Is this a duplicate, or can you send it "
+                                "with a new invoice number?",
+    "duplicate.prior_submission": "The notes mention an earlier submission. Has this work already been billed?",
+    "security.bank_change": "We never change bank details from an invoice. Our AP team will call you on the number "
+                            "we hold to confirm.",
+    "quantity.sd_box": "{reason} Please send a corrected invoice or explain the difference.",
+    "quantity.lock": "{reason} Please send a corrected invoice or explain the difference.",
+}
+
+
+def vendor_questions(case: dict) -> list[str]:
+    out = []
+    for c in case.get("checks", []):
+        if c["status"] == "PASS" or c["id"] == "security.injection":
+            continue  # never tell a sender which injection text was caught
+        q = _VENDOR_QUESTIONS.get(c["id"], "{reason} Please explain or correct this.").format(reason=c["reason"])
+        if q not in out:
+            out.append(q)
+    return out or ["Please confirm the work done and the amount billed for this invoice."]
+
+
+def ask_vendor(case_id: str, actor: str, base_url: Optional[str] = None) -> dict:
+    """Email the vendor the specific questions for this case with a fresh single-use reply link. The case stays
+    held: nothing is paid or reclassified until a person reviews the reply."""
+    case = repo.get_case(case_id)
+    if not case:
+        raise CaseError(404, f"Case {case_id} not found")
+    if case.get("status") != "exception":
+        raise CaseError(409, f"Case is {case.get('status')}; only held exception cases can ask the vendor.")
+    questions = vendor_questions(case)
+    supplier = (case.get("linked") or {}).get("supplier") or {}
+    to = supplier.get("billing_email") or supplier.get("email") or _email_addr(ref.contacts_for("Vendor Billing Contact")[0])
+    token, expires = repo.create_vendor_token(case_id)
+    url = f"{_base_url(base_url)}/vendor-reply?token={token}"
+    inv_no = val(((case.get("invoice") or {}).get("fields") or {}).get("invoice_number"))
+    subject = f"[{case_id}] Question about invoice {inv_no or ''}".strip()
+    body = ("Hello,\n\nBefore we can process this invoice we need the following:\n\n"
+            + "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
+            + f"\n\nPlease reply here (single use, valid 7 days): {url}\n\nThank you,\nAccounts Payable")
+    mail = repo.add_email(case_id, to, [], subject, body)
+    ask = {"ts": mail["sent_at"], "actor": actor, "mail_id": mail["id"], "to": to, "questions": questions}
+    case.setdefault("vendor_asks", []).append(ask)
+    case["vendor_reply"] = {"url": url, "status": "awaiting", "expires_at": expires}
+    case.setdefault("trace", []).append({"ts": mail["sent_at"], "step": "ask_vendor", "tool": "mailbox.send",
+                                         "status": "ok", "summary": f"{len(questions)} question(s) sent to {to}.",
+                                         "ms": 0})
+    repo.save_case(case)
+    _audit(case_id, actor, "vendor_asked", {"mail_id": mail["id"], "to": to, "questions": len(questions)})
+    return {**ask, "subject": subject, "body": body, "reply_url": url}
+
+
 def _public_issues(case: dict) -> list[str]:
     return [f"{c['name']}: {c['reason']}" for c in case.get("checks", []) if c["status"] != "PASS"]
 
@@ -887,6 +973,30 @@ async def run_batch(use_ai: bool = False, actor: str = "batch", wos: Optional[li
     buf = io.BytesIO()
     write_outcome_xlsx(outcome_rows, buf)
     return {"rows": rows, "metrics": compute_metrics(rows), "xlsx": buf.getvalue(), "cases": cases}
+
+
+def outcome_rows_from_cases() -> list[dict]:
+    """One outcome row per work order from the cases on file (latest case wins), oldest work order first.
+    Works with any number of processed invoices, from one upward."""
+    latest: dict[str, dict] = {}
+    for case in repo.list_cases():  # newest first
+        wf, inf = (case.get("work_order") or {}).get("fields") or {}, (case.get("invoice") or {}).get("fields") or {}
+        wo = val(wf.get("wo_number")) or val(inf.get("wo_reference")) or case["id"]
+        if wo in latest:
+            continue
+        latest[wo] = {"wo": wo, "description": val(wf.get("description")) or "",
+                      "completion_notes": val(inf.get("completion_notes")) or "",
+                      "classification": case.get("classification") or "", "rationale": case.get("rationale") or "",
+                      "payment_request": case.get("payment_request")}
+    return [latest[k] for k in sorted(latest)]
+
+
+def outcome_xlsx_from_cases() -> bytes:
+    """Header-only when nothing has been processed yet."""
+    rows = outcome_rows_from_cases()
+    buf = io.BytesIO()
+    write_outcome_xlsx(rows, buf)
+    return buf.getvalue()
 
 
 def dashboard() -> dict:

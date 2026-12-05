@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { ArrowLeft, Copy, Check, AlertTriangle, ThumbsUp, ThumbsDown, Gavel } from 'lucide-react';
+import { ArrowLeft, Copy, Check, AlertTriangle, ThumbsUp, ThumbsDown, Gavel, MessageSquare } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { invoiceApi, vendorLink } from '../lib/invoiceApi';
 import { Card, PageHeader } from '../components/ui/Card';
@@ -13,6 +13,7 @@ import { ReviewAgentPanel } from '../components/invoice/ReviewAgentPanel';
 import { VendorRiskChip } from '../components/invoice/VendorRisk';
 import { CaseCostCard } from '../components/invoice/CostPanel';
 import { VerdictBanner } from '../components/invoice/Verdict';
+import { AgentGraph } from '../components/invoice/AgentGraph';
 import { ClassBadge, StatusBadge, ConfBar, KV, SimpleTable, BackendRequired, useBackendReady, currentCaseId, openCase, duplicateOf, pct, fmtTime, CLASSES } from '../components/invoice/shared';
 
 const AGENT_OF = {
@@ -20,7 +21,7 @@ const AGENT_OF = {
   lookup_work_order: 'Lookup', lookup_supplier: 'Lookup', find_contract: 'Lookup', approval_for: 'Lookup', accounting_for: 'Lookup',
   analyse_notes: 'Notes agent', run_checks: 'Validation agent', classify: 'Classification agent', decide: 'Decision gate',
   build_payment_request: 'Payment agent', submit_to_sap: 'Payment agent', request_approval: 'Payment agent',
-  send_exception_email: 'Exception agent', vendor_reply: 'Vendor loop',
+  send_exception_email: 'Exception agent', vendor_reply: 'Vendor loop', ask_vendor: 'Vendor loop',
 };
 const short = (h) => (h ? `${String(h).slice(0, 12)}...` : '');
 const show = (v) => (v === null || v === undefined || v === '' ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -58,6 +59,19 @@ export function CaseDetailPage() {
   useEffect(() => {
     if (ready) load();
   }, [ready, load]);
+
+  const askVendor = async () => {
+    setBusy(true);
+    try {
+      const r = await invoiceApi.askVendor(id);
+      addToast(`${r.questions.length} question(s) emailed to ${r.to}`, 'success');
+      await load();
+    } catch (e) {
+      addToast(e.status === 403 ? 'Only an approver or admin can contact the vendor.' : `Could not ask the vendor: ${e.message}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const decide = async (action) => {
     if (action === 'override' && !note.trim()) {
@@ -136,6 +150,22 @@ export function CaseDetailPage() {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div><div className="font-medium">Action blocked</div><div className="text-xs">{decisionError}</div></div>
         </div>
+      )}
+
+      {c.status === 'exception' && (
+        <Card title="Ask the vendor" subtitle="One plain question per open check, with a single-use reply link. The case stays held.">
+          <ol className="list-decimal space-y-1 pl-5 text-sm text-ink">
+            {(c.vendor_asks?.at(-1)?.questions || []).map((q, i) => <li key={i}>{q}</li>)}
+          </ol>
+          {c.vendor_asks?.length > 0 && (
+            <p className="mt-2 text-xs text-ink-3">Sent to {c.vendor_asks.at(-1).to} {fmtTime(c.vendor_asks.at(-1).ts)}. Reply: {c.vendor_reply?.status}.</p>
+          )}
+          {canAct && (
+            <Button size="sm" className="mt-3" onClick={askVendor} loading={busy}>
+              <MessageSquare /> {c.vendor_asks?.length ? 'Ask again' : 'Ask the vendor'}
+            </Button>
+          )}
+        </Card>
       )}
 
       {humanRouted && (
@@ -261,6 +291,12 @@ export function CaseDetailPage() {
           />
         </Card>
       </div>
+
+      {c.trace?.length > 0 && (
+        <Card title="How the agent processed this case" subtitle="Steps that ran, from the case trace">
+          <AgentGraph trace={c.trace} />
+        </Card>
+      )}
 
       <Card title="Checks" subtitle={`${(c.checks || []).filter((x) => x.status === 'PASS').length} of ${(c.checks || []).length} passed`}>
         <ChecksList checks={c.checks} />
