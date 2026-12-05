@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     DB_POOL_MIN: int = 1
     DB_POOL_MAX: int = 10
     DB_STATEMENT_TIMEOUT_MS: int = 15000
+    # Behind our own load balancer: take the client IP from the last X-Forwarded-For entry (added by the proxy,
+    # so a client cannot spoof it). Leave off when the app is reached directly.
+    TRUST_PROXY_HEADERS: bool = False
     STATIC_DIR: str = ""
 
     # Modular Feature Flags
