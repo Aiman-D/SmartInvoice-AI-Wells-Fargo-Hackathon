@@ -35,7 +35,7 @@ from .notes_ai import analyse_notes, reconcile as reconcile_notes
 from .outcome import write_outcome_xlsx
 from .payment import build_payment_request
 from . import line_match, text_screen, vision_reader
-from . import costs
+from . import autopay, costs
 from . import learning
 from .rules import INJECTION_PATTERNS, RULE_VERSION, injection_hit, chk, classify, decide, money, num, run_checks, val
 
@@ -358,7 +358,7 @@ async def _n_master_data(s: PipelineState) -> dict:
                    f"{contract['contract_id']} valid {contract['valid_from']}..{contract['valid_to']}" if contract
                    else "No contract valid on the invoice date.", t0)
             + _row("approval_for", "approval_matrix.lookup", "ok", f"{money(total)} -> {approval['role']}"
-                   + (" (auto-eligible)" if approval["auto_eligible"] else " (human approval)"), t0)
+                   + (" (auto-eligible)" if total <= autopay.auto_limit() else " (human approval)"), t0)
             + _row("accounting_for", "accounting_map.lookup", "ok",
                    f"{accounting['accounting_unit']} / GL {accounting['gl_account']} / {accounting['cost_centre']}", t0))
     return {"refs": {"vendor_id": vendor_id, "location": location, "total": total, "supplier": supplier,

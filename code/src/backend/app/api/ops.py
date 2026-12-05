@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from app.core import metrics
 from app.core.config import settings
 from app.core.security import require_roles_if_rbac
-from app.invoice import cache, insights, jobs
+from app.invoice import cache, insights, jobs, autopay
 
 router = APIRouter(prefix="/ops", tags=["ops"])
 root_router = APIRouter(tags=["ops"])  # mounted without /api so Prometheus can scrape /metrics
@@ -64,9 +64,32 @@ def metrics_snapshot():
 
 
 @router.get("/insights")
-def get_insights(threshold: float = Query(settings.CONFIDENCE_THRESHOLD, ge=0.0, le=1.0),
-                 auto_limit: float = Query(1000.0, ge=0)):
-    return insights.compute(threshold, auto_limit)
+def get_insights(threshold: Optional[float] = Query(None, ge=0.0, le=1.0),
+                 auto_limit: Optional[float] = Query(None, ge=0)):
+    live = autopay.current()
+    return insights.compute(live["threshold"] if threshold is None else threshold,
+                            live["auto_limit"] if auto_limit is None else auto_limit)
+
+
+class PolicyIn(BaseModel):
+    threshold: float
+    auto_limit: float
+
+
+@router.get("/policy")
+def get_policy():
+    """The live auto-pay policy the agent uses for new invoices."""
+    return autopay.current()
+
+
+@router.put("/policy")
+def set_policy(body: PolicyIn, user=Depends(require_roles_if_rbac("admin"))):
+    """Admin only: change the auto-pay threshold and limit. Applies to invoices processed from now on; logged."""
+    actor = (user or {}).get("email") or (user or {}).get("sub") or "system"
+    try:
+        return autopay.save(body.threshold, body.auto_limit, actor)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @router.get("/architecture")
@@ -75,7 +98,8 @@ def architecture():
         "summary": "Stateless FastAPI workers over SQLite today; each control below maps to a production component.",
         "bench_available": jobs.bench_available(),
         "settings": {"workers": settings.INVOICE_WORKERS, "rate_limit_ai_per_min": settings.RATE_LIMIT_AI_PER_MIN,
-                     "max_job_size": jobs.MAX_N, "confidence_threshold": settings.CONFIDENCE_THRESHOLD},
+                     "max_job_size": jobs.MAX_N, "confidence_threshold": autopay.threshold(),
+                     "auto_pay_limit": autopay.auto_limit()},
         "controls": [
             {"name": "Content-hash document cache", "status": "implemented",
              "detail": "sha256(file) + extractor version keys parsed text/OCR in an LRU and SQLite; repeats skip OCR.",
