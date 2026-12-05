@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.services import ai_service
 
 from . import costs
+from . import vendor_draft
 from . import policy
 from . import reference as ref
 from . import repository as repo
@@ -211,10 +212,8 @@ def allowed(case: dict, action: str, amount: dict) -> bool:
     return True
 
 
-def _vendor_message(case: dict, action: str, amount: dict) -> str:
-    inv, wo = _f(case, "invoice", "invoice_number"), _f(case, "work_order", "wo_number")
-    reasons = "\n".join(f"- {c['reason']}" for c in _bad(case)[:3])
-    ask = {
+def _ask_text(action: str, amount: dict) -> str:
+    return {
         "short_pay": f"We can pay {money(amount.get('amount'))}, the amount supported by the work order and completion "
                      f"notes. Please send a credit note for {money(amount.get('difference'))}.",
         "request_correction": "Please send a corrected invoice that matches the work order.",
@@ -224,8 +223,13 @@ def _vendor_message(case: dict, action: str, amount: dict) -> str:
         "reject": "We cannot pay this invoice as submitted.",
         "approve": "Your invoice has been approved for payment.",
     }[action]
+
+
+def _vendor_message(case: dict, action: str, amount: dict) -> str:
+    inv, wo = _f(case, "invoice", "invoice_number"), _f(case, "work_order", "wo_number")
+    reasons = "\n".join(f"- {c['reason']}" for c in _bad(case)[:3])
     return (f"Subject: Invoice {inv} for {wo}\n\nHello,\n\nRegarding invoice {inv} for work order {wo}:\n"
-            f"{reasons}\n\n{ask}\n\nAccounts Payable")
+            f"{reasons}\n\n{_ask_text(action, amount)}\n\nAccounts Payable")
 
 
 # ------------------------------------------------------------------ planners
@@ -337,13 +341,27 @@ async def investigate(case: dict, use_ai: bool = True) -> dict:
     summary = str((final or {}).get("summary") or "").strip()[:600] or (
         f"{ACTIONS[proposed]}. " + (f"The evidence supports {money(amount['amount'])} of {money(amount['billed'])} billed. "
                                     if amount.get("amount") is not None else "") + (case.get("rationale") or "")[:300])
+    template = _vendor_message(case, proposed, amount)
+    drafted = {"message": template, "source": "template", "rounds": [],
+               "note": "Standard template (no LLM configured)." if provider == "mock" else "Standard template."}
+    bad_ids = {c["id"] for c in _bad(case)}
+    if provider != "mock" and "security.injection" not in bad_ids:
+        async def gen(system: str, prompt: str) -> str:
+            return await ai_service.generate_llm_text(provider, system, prompt, json_mode=True)
+        facts = vendor_draft.facts_for(_f(case, "invoice", "invoice_number"), _f(case, "work_order", "wo_number"),
+                                       ACTIONS[proposed], _ask_text(proposed, amount),
+                                       [c["reason"][:220] for c in _bad(case)], amount)
+        drafted = await vendor_draft.refine(facts, proposed, template, gen)
+    elif "security.injection" in bad_ids:
+        drafted["note"] = "Standard template: the invoice contains instruction-like text, so no AI rewrite."
     return {
         "planner": planner, "steps": steps,
         "recommendation": proposed, "recommendation_label": ACTIONS[proposed],
         "summary": summary, "supported_amount": amount.get("amount"), "billed": num(_f(case, "invoice", "total")),
         "amount_basis": amount.get("basis"), "amount_lines": amount.get("lines", []),
         "guardrail": guard_note, "citations": citations, "citation_note": citation_note,
-        "vendor_message": _vendor_message(case, proposed, amount),
+        "vendor_message": drafted["message"],
+        "vendor_message_review": {k: drafted[k] for k in ("source", "rounds", "note")},
         "note": "Recommendation only. The agent cannot approve, pay or change the case; a person decides.",
     }
 
