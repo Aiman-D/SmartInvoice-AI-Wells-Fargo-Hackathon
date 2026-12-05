@@ -54,7 +54,7 @@ export function BackendRequired() {
   return (
     <EmptyState
       title="Backend required"
-      description="SmartInvoice AI processes real PDFs on the server. Turn off Mock Mode and start the FastAPI backend to use this page."
+      description="SmartInvoice AI processes real PDFs on the server. Start the app (docker run -p 8000:8000) to use this page."
     />
   );
 }
