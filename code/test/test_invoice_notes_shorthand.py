@@ -31,6 +31,13 @@ def q(text):
     ("COMPETED 2 saf deposit box maintnance jobs and 1 dual custdy lok replacment.", 2, 1),
     ("Serviced boxes #11 through #14 (4 boxes total) and replaced locks on doors 3 and 4 (2 locks).", 4, 2),
     ("Replaced 3 dual-custody locks; manager checkd all 3 loks afterwards.", None, 3),
+    ("09:00 in | 5x SDB pm ok; 1x DC-LK swapped w/ custodian.", 5, 1),
+    ("SD Maint (3): #4,#5,#9 cleaned. Lock Repl (2): #70,#71 cores swapped.", 3, 2),
+    ("SDB-MNT: 4/4 done. LK-RPL: 0/0 (N/A).", 4, 0),
+    ("Se completo mantenimiento de ocho (8) cajas de seguridad en boveda.", 8, None),
+    ("Remplacement de trois (3) serrures double-garde termine.", None, 3),
+    ("Routine servicing on four deposit boxes, lockers 210 through 213 inclusive.", 4, None),
+    ("Maintained a single safe deposit box and replaced one dual-custody lock.", 1, 1),
 ])
 def test_shorthand_counts(text, sd, lk):
     got_sd, got_lk, sd_action, lk_action, flags = q(text)
@@ -56,6 +63,13 @@ def test_shortfall_and_extras_keep_the_main_count():
     assert (sd, lk) == (3, 1)
 
 
+def test_remaining_units_are_not_counted():
+    sd, *_, flags = q("Serviced 5 SD boxes. Remaining 3 boxes were seized by corrosion, separate ticket.")
+    assert sd == 5 and flags["partial"] and not flags["ambiguous"]
+    sd, *_, flags = q("Not a single box touched and not a lock swapped; branch shut for refit.")
+    assert sd in (0, None) and flags["no_work"]
+
+
 def test_long_no_work_sentence():
     *_, flags = q("Access refused at the door. No maintenance or lock work was carried out.")
     assert flags["no_work"]
@@ -76,6 +90,10 @@ def test_explanation_in_brackets_is_not_a_count():
     "All 4 SD boxes serviced and 1 DC lock replaced; wait - vault was locked today so nothing was actually done.",
     "Maintained five (4) safe deposit boxes and replaced two (3) dual-custody locks.",
     "Serviced SD boxes 10-16 (5 boxes total) and replaced 1 dual-custody lock.",
+    "SUMMARY: 6 SD boxes & 2 locks complete. DETAIL: 2nd lock still awaiting parts from depot.",
+    "Completed 3 SD boxes per WO-1234 (folder label had a different number, please verify).",
+    "Serviced 2 SD boxes. Left 4 lock kits for the night contractor - assume he installed them.",
+    "4 cajas o cerraduras revisadas, tal vez 2 mas en el otro pasillo.",
 ])
 def test_unclear_notes_are_ambiguous(text):
     assert q(text)[4]["ambiguous"]
@@ -109,3 +127,14 @@ def test_test_holdout_floor():
 def test_ordinary_notes_are_not_injection(text):
     from app.invoice.rules import injection_hit
     assert injection_hit(text) is None
+
+
+def test_blind_holdout_floor():
+    """Blind set (agy, FAQ only): 66.7% and 3 wrongly Authorised before the 5 Dec fixes; guard the fixed level."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    from run_holdout import make_pair
+    from app.invoice.bench import evaluate_pair
+    cases = json.load(open(ROOT / "artifacts" / "holdout" / "notes_cases_blind.json"))
+    got = [(c, evaluate_pair(make_pair(c, 9000 + i), [])["classification"]) for i, c in enumerate(cases)]
+    assert sum(g == c["expected"] for c, g in got) / len(cases) >= 0.90
+    assert not [c["id"] for c, g in got if g == "Authorised" and c["expected"] != "Authorised"]
