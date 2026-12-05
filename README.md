@@ -82,6 +82,7 @@ See [Scale and reliability](#scale-and-reliability).
 | **MCP server** | The same role-scoped tools over the Model Context Protocol, so Claude Code, Copilot or any MCP client can query accounts payable with the same permissions. Tested with Claude Code as a real client | Integrations, `/api/mcp` |
 | **Learning from approvers** | Measures how often approvers agree with the agent, lists overrides, shows the checks people overrule most, and counts drafts sent and edited | Dashboard |
 | **Vendor risk signals** | A score per vendor from exceptions, overbilling ($), duplicates, bank changes, pressure text and volume spikes, each with its evidence cases. Advisory only; it never changes a decision | Dashboard, case chip, Ask AI, MCP |
+| **Vendor spending** | Total spending across the analysed invoices and the split per vendor: billed, paid, awaiting approval, held and rejected. Vendor and amount are stored on each case row; Attack it test cases are left out | Dashboards (all roles), `GET /api/invoices/vendors/spend` |
 | **Cost & latency** | Time per step, model calls, tokens and cost per invoice and per agent run, against manual handling cost | Case page, Scale |
 | **Automation dial** | Shows how auto-pay rate and errors change with the confidence threshold and amount limit; an admin can apply the new values as the live auto-pay policy | Automation dial |
 | **Vendor reply loop** | The vendor gets a single-use link, replies or sends a corrected invoice, and the rules re-run | Vendor reply link |

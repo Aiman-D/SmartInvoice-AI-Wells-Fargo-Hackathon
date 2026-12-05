@@ -37,7 +37,7 @@ export function Sidebar() {
     : allItems;
 
   return (
-    <aside className="hidden border-r border-line bg-surface md:flex md:w-60 md:flex-col">
+    <aside className="hidden border-r border-line bg-surface md:sticky md:top-0 md:flex md:h-screen md:w-60 md:shrink-0 md:flex-col">
       <button
         type="button"
         onClick={exitToLanding}
