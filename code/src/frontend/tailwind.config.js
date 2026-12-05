@@ -1,49 +1,30 @@
 /** @type {import('tailwindcss').Config} */
 // Design tokens — "enterprise light". Use these semantic names in components instead of raw
 // Tailwind palette colours (slate-*, indigo-*, …) so the whole UI stays consistent.
-// Values live in CSS variables (src/index.css): :root holds the workspace theme, and the
-// homepage wraps itself in .theme-midnight to use its own palette with the same names.
-const v = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
-
 export default {
   content: ['./index.html', './src/**/*.{js,jsx,ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        canvas: v('canvas'), // page background
-        surface: v('surface'), // cards, tables, panels
-        subtle: v('subtle'), // table headers, hover rows, inset areas
-        line: { DEFAULT: v('line'), strong: v('line-strong') }, // borders / dividers
+        canvas: '#F5F6F8', // page background
+        surface: '#FFFFFF', // cards, tables, panels
+        subtle: '#F0F2F5', // table headers, hover rows, inset areas
+        line: { DEFAULT: '#E2E5EA', strong: '#CBD0D8' }, // borders / dividers
         ink: {
-          DEFAULT: v('ink'), // primary text, headings
-          2: v('ink-2'), // secondary text, body copy
-          3: v('ink-3'), // meta text, labels, placeholders
+          DEFAULT: '#151A22', // primary text, headings
+          2: '#475061', // secondary text, body copy
+          3: '#6A7383', // meta text, labels, placeholders
         },
         accent: {
-          DEFAULT: v('accent'), // primary actions, active nav, links
-          hover: v('accent-hover'),
-          soft: v('accent-soft'), // selected / active backgrounds
-          ink: v('accent-ink'), // text on soft backgrounds
+          DEFAULT: '#0D6B6B', // primary actions, active nav, links
+          hover: '#0A5757',
+          soft: '#E7F2F1', // selected / active backgrounds
+          ink: '#0A5757', // text on soft backgrounds
         },
-        danger: { DEFAULT: v('danger'), soft: v('danger-soft') },
-        warn: { DEFAULT: v('warn'), soft: v('warn-soft') },
-        ok: { DEFAULT: v('ok'), soft: v('ok-soft') },
-        info: { DEFAULT: v('info'), soft: v('info-soft') },
-        // Homepage-only palette extras
-        secondary: { DEFAULT: '#0E7C7B', hover: '#0B6665', soft: '#E5F4F3', ink: '#0A5E5D' },
-        navy: {
-          50: '#EEF2FA',
-          100: '#D9E0F0',
-          200: '#B7C3DD',
-          300: '#8E9DC0',
-          400: '#6878A0',
-          500: '#4A5A82',
-          600: '#334269',
-          700: '#233155',
-          800: '#172342',
-          900: '#0F1933',
-          950: '#091126',
-        },
+        danger: { DEFAULT: '#B42318', soft: '#FDF0EF' },
+        warn: { DEFAULT: '#A15C07', soft: '#FEF6E7' },
+        ok: { DEFAULT: '#08743F', soft: '#EBF7F0' },
+        info: { DEFAULT: '#1D5BBF', soft: '#EEF4FD' },
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
@@ -52,16 +33,9 @@ export default {
       fontSize: {
         '2xs': ['11px', '16px'],
       },
-      borderRadius: {
-        DEFAULT: 'var(--radius)',
-        md: 'var(--radius-md)',
-        lg: 'var(--radius-lg)',
-      },
       boxShadow: {
-        xs: 'var(--shadow-xs)',
-        card: 'var(--shadow-card)',
-        raised: 'var(--shadow-raised)',
-        pop: 'var(--shadow-pop)',
+        card: '0 1px 2px rgba(16, 24, 40, 0.04)',
+        pop: '0 8px 24px rgba(16, 24, 40, 0.12)',
       },
     },
   },
