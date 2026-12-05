@@ -109,6 +109,7 @@ export const invoiceApi = {
     call(`/ops/insights?threshold=${encodeURIComponent(threshold)}&auto_limit=${encodeURIComponent(autoLimit)}`),
   audit: (caseId, limit = 100) =>
     call(`/invoices/audit?limit=${limit}${caseId ? `&case_id=${encodeURIComponent(caseId)}` : ''}`),
+  auditPage: (page = 1, pageSize = 20) => call(`/invoices/audit/page?page=${page}&page_size=${pageSize}`),
   verifyAudit: () => call('/invoices/audit/verify'),
   resubmitSap: (id) => call(`/invoices/cases/${encodeURIComponent(id)}/resubmit-sap`, { method: 'POST' }),
   vendorReply: (token) => call(`/vendor/reply/${encodeURIComponent(token)}`),

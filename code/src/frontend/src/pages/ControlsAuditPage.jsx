@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { ShieldCheck, RefreshCw, Repeat } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Repeat, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { invoiceApi } from '../lib/invoiceApi';
 import { Card, PageHeader } from '../components/ui/Card';
@@ -11,11 +11,14 @@ import { LearningCard } from '../components/invoice/LearningCard';
 
 const short = (h) => (h ? `${String(h).slice(0, 10)}...` : '');
 const asList = (x) => (Array.isArray(x) ? x : x?.entries || x?.items || []);
+const PAGE_SIZE = 20;
 
 export function ControlsAuditPage() {
   const { addToast, setActiveTab, activeRole } = useApp();
   const { ready } = useBackendReady();
   const [rows, setRows] = useState([]);
+  const [page, setPage] = useState(1);
+  const [paging, setPaging] = useState({ total: 0, pages: 1 });
   const [error, setError] = useState('');
   const [verify, setVerify] = useState(null);
   const [submitted, setSubmitted] = useState([]);
@@ -23,20 +26,32 @@ export function ControlsAuditPage() {
   const [replay, setReplay] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setError('');
+  const loadAudit = useCallback(async (p) => {
     try {
-      setRows(asList(await invoiceApi.audit('', 100)));
+      const r = await invoiceApi.auditPage(p, PAGE_SIZE);
+      setRows(asList(r));
+      setPaging({ total: r.total ?? 0, pages: r.pages ?? 1 });
+      if (r.page && r.page !== p) setPage(r.page); // server clamps a page past the end
     } catch (e) {
       setError(e.status === 404 ? 'Audit endpoint not available yet.' : e.message);
     }
+  }, []);
+  useEffect(() => { if (ready) loadAudit(page); }, [ready, page, loadAudit]);
+
+  const loadCases = useCallback(async () => {
     try {
       const cs = asList(await invoiceApi.cases('submitted_to_sap'));
       setSubmitted(cs);
       setReplayCase((cur) => cur || cs[0]?.id || '');
     } catch { setSubmitted([]); }
   }, []);
-  useEffect(() => { if (ready) load(); }, [ready, load]);
+  useEffect(() => { if (ready) loadCases(); }, [ready, loadCases]);
+
+  const load = useCallback(() => {
+    setError('');
+    loadAudit(page);
+    loadCases();
+  }, [loadAudit, loadCases, page]);
 
   const doVerify = async () => {
     try {
@@ -89,7 +104,11 @@ export function ControlsAuditPage() {
               </div>
             ) : <div className="text-xs text-ink-3">Each entry stores the hash of the previous one. Verification recomputes the chain.</div>}
           </Card>
-          <Card title="Audit ledger" subtitle="Newest first" bodyClassName="p-0">
+          <Card
+            title="Audit ledger"
+            subtitle={paging.total ? `Newest first · ${paging.total.toLocaleString()} entries` : 'Newest first'}
+            bodyClassName="p-0"
+          >
             <SimpleTable
               rows={rows.map((r) => ({ ...r, id: r.seq }))}
               empty="No audit entries yet."
@@ -104,6 +123,20 @@ export function ControlsAuditPage() {
                 { key: 'hash', label: 'Hash', render: (r) => <span className="font-mono">{short(r.hash)}</span> },
               ]}
             />
+            {paging.total > PAGE_SIZE && (
+              <nav className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3 text-xs" aria-label="Audit ledger pages">
+                <span className="tabular text-ink-3">
+                  {((page - 1) * PAGE_SIZE + 1).toLocaleString()}–{Math.min(page * PAGE_SIZE, paging.total).toLocaleString()} of {paging.total.toLocaleString()}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Button size="xs" variant="secondary" disabled={page <= 1} onClick={() => setPage(1)} aria-label="First page">First</Button>
+                  <Button size="xs" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} aria-label="Previous page"><ChevronLeft /></Button>
+                  <span className="px-2 tabular text-ink-2">Page {page} of {paging.pages}</span>
+                  <Button size="xs" variant="secondary" disabled={page >= paging.pages} onClick={() => setPage((p) => p + 1)} aria-label="Next page"><ChevronRight /></Button>
+                  <Button size="xs" variant="secondary" disabled={page >= paging.pages} onClick={() => setPage(paging.pages)} aria-label="Last page">Last</Button>
+                </div>
+              </nav>
+            )}
           </Card>
           {activeRole === 'admin' && (
             <Card title="Replay SAP submission" subtitle="Demonstrates idempotency: the second submission must be ignored.">

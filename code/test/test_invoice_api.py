@@ -464,3 +464,19 @@ def test_vendor_spend_backfills_rows_saved_before_the_columns(client):
     with repo.session() as c:
         assert c.execute("SELECT vendor_id, source FROM invoice_cases WHERE id=?", (case["id"],)).fetchone()[:2] \
             == ("V-204", "tester@demo.dev")
+
+
+def test_audit_ledger_pages_of_twenty(client):
+    from app.invoice import repository as repo
+    for i in range(45):
+        repo.audit_append(None, "tester", "page_probe", {"i": i})
+    h = _headers(client, "admin")
+    total = client.get("/api/invoices/audit/page", headers=h).json()["total"]
+    first = client.get("/api/invoices/audit/page?page=1", headers=h).json()
+    assert first["page_size"] == 20 and len(first["entries"]) == 20 and first["pages"] == -(-total // 20)
+    second = client.get("/api/invoices/audit/page?page=2", headers=h).json()["entries"]
+    assert first["entries"][-1]["seq"] > second[0]["seq"]  # newest first, no overlap
+    last = client.get(f"/api/invoices/audit/page?page={first['pages'] + 5}", headers=h).json()
+    assert last["page"] == first["pages"] and len(last["entries"]) == total - (first["pages"] - 1) * 20
+    assert client.get("/api/invoices/audit/page", headers=_headers(client, "user")).status_code == 403
+    assert client.get("/api/invoices/cost").json()["ai_provider"]

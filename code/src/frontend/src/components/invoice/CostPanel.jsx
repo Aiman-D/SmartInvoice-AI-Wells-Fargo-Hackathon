@@ -39,6 +39,31 @@ function fmtPricePerMillion(value) {
   return `$${Number(n.toFixed(4))}`;
 }
 
+/** Explains zero tokens / cost: the server has no AI provider (mock), or these cases ran on rules only. */
+export function ModelsOffNotice({ provider, cases, calls }) {
+  if (provider === 'mock') {
+    return (
+      <div className="rounded-md border border-warn/30 bg-warn-soft px-3.5 py-2.5 text-xs text-ink">
+        <span className="font-medium">AI models are off on this server.</span>{' '}
+        <span className="text-ink-2">
+          No model API key reached the backend (provider: mock), so every invoice ran on rules only and no tokens were used.
+          Pass the keys in when starting it, e.g. <code className="font-mono text-2xs">docker run --env-file .env -p 8000:8000 smartinvoice</code>,
+          then process invoices again.
+        </span>
+      </div>
+    );
+  }
+  if (cases > 0 && !calls) {
+    return (
+      <p className="text-2xs text-ink-3">
+        No model calls in this scope: these invoices ran on rules only (AI was off for them, e.g. a batch run without “Use AI models”).
+        AI provider on the server: <code className="font-mono">{provider || 'unknown'}</code>.
+      </p>
+    );
+  }
+  return null;
+}
+
 function StepLatencyBars({ title, steps, getMs }) {
   if (!steps?.length) return null;
   const maxMs = Math.max(...steps.map((s) => Math.max(0, Number(getMs(s)) || 0)), 0);
@@ -188,6 +213,12 @@ export function CostSummaryCard({ refreshKey = 0 }) {
         </Button>
       }
     >
+      {data && (
+        <div className="mb-4 empty:hidden">
+          <ModelsOffNotice provider={data.ai_provider} cases={data.invoices}
+            calls={Math.round((data.avg_llm_calls || 0) * (data.invoices || 0))} />
+        </div>
+      )}
       {error ? (
         <ErrorBanner message={error} onRetry={load} />
       ) : loading && !data ? (

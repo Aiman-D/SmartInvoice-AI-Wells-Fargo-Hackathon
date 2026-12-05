@@ -3,10 +3,11 @@ import asyncio
 import io
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.core.config import settings
 from app.core.security import get_optional_user, require_roles_if_rbac
 from app.invoice import agent, attack, costs, learning, notifications, repository as repo, review_agent, spend, vendor_risk
 from app.invoice.documents import render_page_png
@@ -291,13 +292,13 @@ def dashboard():
 
 @router.get("/cost")
 def invoice_cost():
-    return costs.aggregate(repo.list_cases())
+    return {**costs.aggregate(repo.list_cases()), "ai_provider": settings.active_ai_provider}
 
 
 @router.get("/tokens")
 def token_usage(job_id: Optional[str] = None):
     """Model input/output tokens per model, per document and per work order + invoice; optionally one batch job."""
-    return costs.token_usage(repo.list_cases(), job_id=job_id)
+    return {**costs.token_usage(repo.list_cases(), job_id=job_id), "ai_provider": settings.active_ai_provider}
 
 
 @router.post("/cases/{case_id}/resubmit-sap")
@@ -313,6 +314,17 @@ def resubmit_sap(case_id: str, user=Depends(require_roles_if_rbac("admin"))):
 @router.get("/audit")
 def audit(case_id: Optional[str] = None, limit: int = 100, user=Depends(require_roles_if_rbac("company", "admin"))):
     return repo.list_audit(case_id, limit)
+
+
+@router.get("/audit/page")
+def audit_page(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200), case_id: Optional[str] = None,
+               user=Depends(require_roles_if_rbac("company", "admin"))):
+    """One page of the audit ledger, newest first, with the total so the UI can page through all of it."""
+    total = repo.count_audit(case_id)
+    pages = max(1, -(-total // page_size))
+    page = min(page, pages)
+    return {"entries": repo.list_audit(case_id, page_size, (page - 1) * page_size), "total": total,
+            "page": page, "page_size": page_size, "pages": pages}
 
 
 @router.get("/audit/verify")

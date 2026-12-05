@@ -263,6 +263,11 @@ docker build -t smartinvoice .
 docker run --rm -p 8000:8000 smartinvoice
 ```
 
+Without keys the AI steps are off (provider `mock`): every invoice runs on rules only, and the token and model-cost
+figures stay at 0. To use the models, pass your `.env` in (it is not baked into the image):
+`docker run --rm --env-file .env -p 8000:8000 smartinvoice`. Add `-v smartinvoice-data:/app/data` to keep cases
+across container restarts.
+
 Open **http://localhost:8000**, then **Process invoice**, pick a sample (for example `WO-105-A`) and run it. Or run all 20 from the **Evaluation** page.
 
 | Want to… | Command |
