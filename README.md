@@ -307,7 +307,7 @@ Workspace pages need a sign-in, and each role only sees its own pages. Sign-up a
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
 | Sign-up and sign-in | BetterAuth (Node, internal only) | Stores and checks passwords; FastAPI issues the role token |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
-| Testing | pytest (offline, LLM mocked), fpdf2 | 342 tests, synthetic bench PDFs |
+| Testing | pytest (offline, LLM mocked), fpdf2 | 351 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |
 
 ## Security
@@ -392,7 +392,7 @@ Full report: [`EVALUATION.md`](EVALUATION.md).
 | Policy grounding and Ask AI | Real-model checks and role restrictions are described in [EVALUATION.md](EVALUATION.md) |
 | Attack it | Five presets caught with AI off; matching completion notes are auto-paid |
 | Hold-out notes written from the FAQ by a second model (4 sets of 60) | Blind sets on first contact, rules only: 66.7% and 56.7%. Now rules only: dev 96.7%, test 91.7%, blind 95.0% and 78.3%; **0** wrongly Authorised on every set. Details in [EVALUATION.md](EVALUATION.md) §19 |
-| Offline tests | 342 passing |
+| Offline tests | 351 passing |
 
 In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role. It is built fresh from the cases processed so far, one row per work order: one invoice gives one row, none gives just the header. It never processes anything itself. Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
 
@@ -427,7 +427,7 @@ code/src/backend/app/
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
-code/test/                     342 offline tests
+code/test/                     351 offline tests
 ```
 
 ## Email notifications

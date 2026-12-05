@@ -5,7 +5,7 @@ What was tested, how, and what the numbers do and do not show. Data: the 20 orga
 ## 1. Method
 - **Run.** `python3 scripts/run_uc05_batch.py` inside the Docker image (Tesseract installed), rules only, no LLM. It writes `artifacts/output/outcome.xlsx`, `payment_requests/`, `exception_emails/` and `audit_log.jsonl`. Cases are processed in order WO-101 to WO-120 against a fresh database.
 - **Labels.** Written by the team from the organiser FAQ definitions of the four classes after reading each pair. They are not organiser-provided ground truth. The organiser's own `docs/Data and FAQs/outcome.xlsx` was not used to tune the rules.
-- **Unit and API tests.** 342 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
+- **Unit and API tests.** 351 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
 
 ## 2. Headline results (20 pairs)
 
@@ -208,7 +208,7 @@ Real-model checks (Groq gpt-oss-120b with Gemini fallback) produced these result
 | Admin asks for overrides and chain verification | `overrides` and `verify_audit` |
 | Review agent returns invented IDs AP-CL-102 and AP-CL-108 | Both IDs dropped by the citation guard |
 
-`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 342 passing tests.
+`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 351 passing tests.
 
 ### SmartInvoice MCP server
 The server implements MCP as plain JSON-RPC 2.0 without a new dependency. HTTP uses Streamable HTTP at `POST /api/mcp` with JSON responses and requires a Bearer JWT; the role is taken from the token, and server-side checks refuse tools outside that role even when called directly. Stdio (`python -m app.invoice.mcp_server`) is for a local trusted user and uses `SMARTINVOICE_MCP_ROLE`, defaulting to `user`.
