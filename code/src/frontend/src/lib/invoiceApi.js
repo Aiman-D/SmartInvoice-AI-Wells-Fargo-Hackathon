@@ -57,6 +57,9 @@ export const invoiceApi = {
   investigate: (id, useAi = true) =>
     call(`/invoices/cases/${encodeURIComponent(id)}/investigate?use_ai=${useAi}`, { method: 'POST', timeout: 120000 }),
   askVendor: (id) => call(`/invoices/cases/${encodeURIComponent(id)}/ask-vendor`, { method: 'POST' }),
+  learning: () => call('/invoices/learning'),
+  setLearning: (settings) => call('/invoices/learning/settings', { method: 'PUT', body: settings }),
+  retireLesson: (id) => call(`/invoices/learning/lessons/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   sendDraft: (caseId, subject, body) =>
     call(`/invoices/cases/${encodeURIComponent(caseId)}/send-draft`, { method: 'POST', body: { subject, body } }),
   dashboard: () => call('/invoices/dashboard'),

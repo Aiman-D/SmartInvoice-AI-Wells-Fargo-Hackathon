@@ -1,4 +1,3 @@
-import secrets
 from typing import Dict, Any, List, Literal, Optional
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -80,7 +79,7 @@ class LoginRequest(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    """Self-registration assigns role='user' unless a valid server-configured invite_code is supplied."""
+    """Self-registration directly assigns the selected demo RBAC role (defaults to 'user')."""
     name: str = Field(..., min_length=2, max_length=80)
     email: str = Field(..., min_length=3, max_length=120)
     password: str = Field(..., min_length=4, max_length=120)
@@ -113,27 +112,8 @@ async def register(payload: RegisterRequest):
     if get_user_by_email(email):
         raise HTTPException(status_code=409, detail="Email already registered")
 
-    desired = payload.role if payload.role in ("company", "admin") else ""
-    code = payload.invite_code.strip()
-    assigned_role: RoleType = "user"
+    assigned_role: RoleType = payload.role if payload.role in ("user", "company", "admin") else "user"
     requested_role = ""
-
-    if desired == "company":
-        expected = settings.APPROVER_INVITE_CODE.strip()
-        if code:
-            if not expected or not secrets.compare_digest(code, expected):
-                raise HTTPException(status_code=403, detail="Invalid invite code for Approver role")
-            assigned_role = "company"
-        else:
-            requested_role = "company"
-    elif desired == "admin":
-        expected = settings.ADMIN_INVITE_CODE.strip()
-        if code:
-            if not expected or not secrets.compare_digest(code, expected):
-                raise HTTPException(status_code=403, detail="Invalid invite code for Auditor / Admin role")
-            assigned_role = "admin"
-        else:
-            requested_role = "admin"
 
     user = {
         "email": email,
@@ -176,10 +156,14 @@ async def demo_switch(payload: DemoSwitchRequest):
 
 @router.get("/me")
 async def me(user: Dict[str, Any] = Depends(get_current_user)):
+    email = str(user.get("sub") or "").strip().lower()
+    db_user = get_user_by_email(email) if email else None
+    if db_user:
+        return _public_user(db_user)
     return {
         "email": user.get("sub"),
         "name": user.get("name"),
-        "role": user.get("role"),
+        "role": user.get("role", "user"),
         "org": user.get("org", "Workspace"),
     }
 

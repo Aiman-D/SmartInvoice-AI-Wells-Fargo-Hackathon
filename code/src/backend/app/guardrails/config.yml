@@ -1,0 +1,9 @@
+# NeMo Guardrails config for SmartInvoice. No LLM is needed: every rail calls a deterministic Python action
+# registered in app/services/nemo_rails.py, so the rails run offline and give the same answer every time.
+rails:
+  input:
+    flows:
+      - check untrusted document
+  output:
+    flows:
+      - check model answer

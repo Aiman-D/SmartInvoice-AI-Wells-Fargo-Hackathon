@@ -110,14 +110,14 @@ export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState, tel
         >
           <div className="mb-8 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-ink-3">
                 Core Architecture
               </p>
-              <h2 className="font-editorial mt-2 text-3xl font-normal tracking-tight text-slate-950 sm:text-4xl">
+              <h2 className="font-editorial mt-2 text-3xl font-normal tracking-tight text-ink sm:text-4xl">
                 Built for defensible accounts payable.
               </h2>
             </div>
-            <p className="max-w-md text-xs leading-relaxed text-slate-600">
+            <p className="max-w-md text-xs leading-relaxed text-ink-2">
               AI assists with reading messy work-order notes; deterministic policy logic governs every hold, dispute, and payout.
             </p>
           </div>
@@ -128,27 +128,27 @@ export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState, tel
               return (
                 <div
                   key={item.title}
-                  className="glass-light flex flex-col justify-between rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.06] transition-transform duration-200 hover:-translate-y-0.5"
+                  className="glass-light flex flex-col justify-between rounded-3xl border border-surface p-6 ring-1 ring-line transition-transform duration-200 hover:-translate-y-0.5"
                 >
                   <div>
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400">
+                      <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-3">
                         {item.eyebrow}
                       </span>
-                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900/[0.05] text-slate-800">
+                      <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-subtle text-ink">
                         <Icon className="h-4 w-4" />
                       </span>
                     </div>
-                    <h3 className="mt-4 text-base font-semibold tracking-tight text-slate-950">
+                    <h3 className="mt-4 text-base font-semibold tracking-tight text-ink">
                       {item.title}
                     </h3>
-                    <p className="mt-2 text-[13px] leading-relaxed text-slate-600">
+                    <p className="mt-2 text-[13px] leading-relaxed text-ink-2">
                       {item.description}
                     </p>
                   </div>
 
-                  <div className="mt-5 border-t border-slate-900/[0.06] pt-3">
-                    <span className="inline-block rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-sky-800 ring-1 ring-sky-700/15">
+                  <div className="mt-5 border-t border-line pt-3">
+                    <span className="inline-block rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-medium text-accent-ink ring-1 ring-accent/20">
                       {item.tag}
                     </span>
                   </div>
@@ -175,22 +175,22 @@ export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState, tel
           }
           animate={{ opacity: 1, rotateY: 0, x: 0 }}
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="glass-light rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.06] sm:p-8"
+          className="glass-light rounded-3xl border border-surface p-6 ring-1 ring-line sm:p-8"
         >
           <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-ink-3">
                 Security &amp; Governance
               </p>
-              <h2 className="font-editorial mt-2 text-2xl font-normal tracking-tight text-slate-950 sm:text-3xl">
+              <h2 className="font-editorial mt-2 text-2xl font-normal tracking-tight text-ink sm:text-3xl">
                 Controls engineered against fraud and prompt attacks.
               </h2>
             </div>
             <span
               className={`inline-flex w-fit items-center rounded-full px-3 py-1 text-[11px] font-medium ring-1 ${
                 telemetry.connected
-                  ? 'bg-emerald-50 text-emerald-800 ring-emerald-700/15'
-                  : 'bg-slate-100 text-slate-600 ring-slate-900/10'
+                  ? 'bg-ok-soft text-ok ring-ok/20'
+                  : 'bg-subtle text-ink-2 ring-line-strong'
               }`}
             >
               {liveBadge}
@@ -204,24 +204,24 @@ export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState, tel
               return (
                 <div
                   key={ctrl.title}
-                  className="rounded-2xl border border-slate-900/[0.07] bg-white/75 p-4"
+                  className="rounded-2xl border border-line bg-surface/85 p-4"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-white">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-navy-900 text-white">
                       <Icon className="h-4 w-4" />
                     </div>
                     {telemetry.connected && (
                       <span
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                          enabled ? 'bg-ok-soft text-ok' : 'bg-subtle text-ink-3'
                         }`}
                       >
                         {enabled ? 'Active' : 'Off'}
                       </span>
                     )}
                   </div>
-                  <h3 className="mt-3 text-xs font-semibold text-slate-950">{ctrl.title}</h3>
-                  <p className="mt-1.5 text-[12px] leading-relaxed text-slate-600">{ctrl.detail}</p>
+                  <h3 className="mt-3 text-xs font-semibold text-ink">{ctrl.title}</h3>
+                  <p className="mt-1.5 text-[12px] leading-relaxed text-ink-2">{ctrl.detail}</p>
                 </div>
               );
             })}

@@ -1,14 +1,13 @@
 from app.core.config import settings
 
 
-def test_self_register_forces_user_role(client):
+def test_self_register_defaults_to_user_role(client):
     res = client.post(
         "/api/auth/register",
         json={
-            "name": "Escalation Tester",
-            "email": "attacker@test.dev",
+            "name": "Default User",
+            "email": "default-user@test.dev",
             "password": "password123",
-            "role": "admin",
         },
     )
     assert res.status_code == 201
@@ -76,50 +75,17 @@ def test_demo_switch_gated_by_config_and_admin_role_promotion(client):
     assert reset_res.status_code == 200
 
 
-def test_register_requested_role_and_invite_code(client):
-    # Without invite code, requesting 'company' starts as 'user' with requested_role recorded
-    req_res = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Pending Approver",
-            "email": "pending-approver@test.dev",
-            "password": "password123",
-            "role": "company",
-        },
-    )
-    assert req_res.status_code == 201
-    assert req_res.json()["user"]["role"] == "user"
-    assert req_res.json()["user"]["requested_role"] == "company"
-
-    # Wrong invite code is rejected
-    bad_code = client.post(
-        "/api/auth/register",
-        json={
-            "name": "Bad Code",
-            "email": "badcode@test.dev",
-            "password": "password123",
-            "role": "company",
-            "invite_code": "wrong-code",
-        },
-    )
-    assert bad_code.status_code == 403
-
-    # Valid server-configured invite code grants the selected role
-    old = settings.APPROVER_INVITE_CODE
-    settings.APPROVER_INVITE_CODE = "ap-invite-2026"
-    try:
-        ok_res = client.post(
+def test_register_assigns_selected_demo_role(client):
+    for role in ("user", "company", "admin"):
+        res = client.post(
             "/api/auth/register",
             json={
-                "name": "Verified Approver",
-                "email": "verified-approver@test.dev",
+                "name": f"Demo {role}",
+                "email": f"demo-{role}@test.dev",
                 "password": "password123",
-                "role": "company",
-                "invite_code": "ap-invite-2026",
+                "role": role,
             },
         )
-        assert ok_res.status_code == 201
-        assert ok_res.json()["user"]["role"] == "company"
-        assert ok_res.json()["user"]["requested_role"] == ""
-    finally:
-        settings.APPROVER_INVITE_CODE = old
+        assert res.status_code == 201
+        assert res.json()["user"]["role"] == role
+        assert res.json()["user"]["requested_role"] == ""

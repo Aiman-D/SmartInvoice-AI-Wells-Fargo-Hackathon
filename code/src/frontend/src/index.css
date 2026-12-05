@@ -7,8 +7,8 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
-    /* The landing page paints its own background; the workspace shell uses bg-canvas. */
-    background-color: #eef3f9;
+    /* Both landing page and workspace share the warm ivory Midnight ledger canvas. */
+    background-color: #faf8f4;
   }
   body {
     @apply text-ink font-sans text-sm;
@@ -58,18 +58,18 @@
     @apply rounded-md border border-line bg-subtle p-3 font-mono text-xs text-ink-2;
   }
 
-  /* Landing page only (kept until the landing page is restyled) */
+  /* Landing page frosted surface harmonized with Midnight ledger tokens */
   .font-editorial {
     font-family: 'Newsreader', Georgia, 'Times New Roman', serif;
   }
   .glass-light {
-    background: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.84);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     box-shadow:
-      0 20px 50px -20px rgba(15, 23, 42, 0.14),
-      0 1px 3px rgba(15, 23, 42, 0.04),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+      0 20px 50px -20px rgba(11, 21, 48, 0.14),
+      0 1px 3px rgba(11, 21, 48, 0.05),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
   }
 }
 
