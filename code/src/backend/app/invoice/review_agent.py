@@ -143,7 +143,7 @@ def tool_approver_precedents(case: dict, **_) -> dict:
     """Past approver decisions on invoices with the same issues, within the admin's learning scope."""
     sig = learning.signature(case.get("checks") or [], (case.get("notes_analysis") or {}).get("quantities"))
     found = learning.matches(_vendor(case), sig)
-    return {"scope": learning.mode(), "precedents": [
+    return {"scope": learning.scope() if learning.enabled() else "off", "precedents": [
         {k: p[k] for k in ("case_id", "vendor_id", "from_cls", "to_cls", "direction", "note")}
         for p in found if p.get("case_id") != case.get("id")][:learning.MAX_PRECEDENTS]}
 

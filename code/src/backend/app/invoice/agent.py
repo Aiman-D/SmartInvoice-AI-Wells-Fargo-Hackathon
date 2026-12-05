@@ -455,7 +455,7 @@ async def _n_classify(s: PipelineState) -> dict:
     trace = _row("classify", "rules.classify", "ok", f"{cls['classification']} (confidence {cls['confidence']:.0%}).", t0)
     if precedents:
         trace += (_row("approver_precedent", "learning.apply", "review" if lesson_check else "ok",
-                          f"{len(precedents)} similar past decision(s) ({learning.mode().replace('_', ' ')})"
+                          f"{len(precedents)} similar past decision(s) ({learning.scope().replace('_', ' ')})"
                           + ("; held for a person." if lesson_check else "; shown to the approver, result unchanged."), t0))
     return {**out, "cls": cls, "precedents": precedents, "trace": trace}
 

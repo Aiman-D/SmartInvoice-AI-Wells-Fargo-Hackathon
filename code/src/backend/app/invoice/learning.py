@@ -10,7 +10,7 @@ Lessons can only make the system more careful:
 - A *looser* or *relabel* lesson never changes a result. It is shown on the case and to the Review agent as
   precedent, and a person still decides.
 
-An admin chooses the scope: off, the same vendor only, or every vendor. Admins can retire a lesson. Rules
+An admin turns learning on or off and chooses the scope: the same vendor only, or every vendor. Admins can retire a lesson. Rules
 themselves still change only through a reviewed release.
 """
 from __future__ import annotations
@@ -20,28 +20,37 @@ from typing import Optional
 from . import repository as repo
 from .rules import chk, val
 
-MODES = {
-    "off": "Off: past decisions are not used.",
-    "same_vendor": "Same vendor: a decision applies only to later invoices from the same vendor.",
+SCOPES = {
+    "same_vendor": "Same vendor: a decision applies only to later invoices from the vendor it was made on.",
     "all_vendors": "All vendors: a decision applies to similar invoices from any vendor.",
 }
-DEFAULT_MODE = "same_vendor"
+DEFAULT_SCOPE = "same_vendor"
 CHECK_ID = "learning.precedent"
 MAX_PRECEDENTS = 5
 
 
-def mode() -> str:
-    m = repo.get_setting("learning_mode", DEFAULT_MODE)
-    return m if m in MODES else DEFAULT_MODE
+def enabled() -> bool:
+    return repo.get_setting("learning_enabled", "on") == "on"
 
 
-def set_mode(new_mode: str, actor: str) -> str:
-    if new_mode not in MODES:
-        raise ValueError(f"mode must be one of {sorted(MODES)}")
-    old = mode()
-    repo.save_setting("learning_mode", new_mode, actor)
-    repo.audit_append(None, actor, "learning_mode_changed", {"from": old, "to": new_mode})
-    return new_mode
+def scope() -> str:
+    s = repo.get_setting("learning_scope", DEFAULT_SCOPE)
+    return s if s in SCOPES else DEFAULT_SCOPE
+
+
+def configure(actor: str, on: Optional[bool] = None, new_scope: Optional[str] = None) -> dict:
+    """Admin settings: turn learning on or off, and choose whether lessons apply per vendor or to all vendors."""
+    if new_scope is not None and new_scope not in SCOPES:
+        raise ValueError(f"scope must be one of {sorted(SCOPES)}")
+    before = {"enabled": enabled(), "scope": scope()}
+    if on is not None:
+        repo.save_setting("learning_enabled", "on" if on else "off", actor)
+    if new_scope is not None:
+        repo.save_setting("learning_scope", new_scope, actor)
+    after = {"enabled": enabled(), "scope": scope()}
+    if after != before:
+        repo.audit_append(None, actor, "learning_settings_changed", {"from": before, "to": after})
+    return after
 
 
 def _state(q: dict) -> str:
@@ -93,12 +102,12 @@ def record(case: dict, actor: str, frm: str, to: str, note: str) -> Optional[dic
     return lesson
 
 
-def matches(vendor_id: Optional[str], sig: str, scope: Optional[str] = None) -> list[dict]:
-    scope = scope or mode()
-    if scope == "off":
+def matches(vendor_id: Optional[str], sig: str) -> list[dict]:
+    if not enabled():
         return []
+    everyone = scope() == "all_vendors"
     return [les for les in repo.list_lessons() if les["signature"] == sig
-            and (scope == "all_vendors" or (vendor_id and les["vendor_id"] == str(vendor_id)))]
+            and (everyone or (vendor_id and les["vendor_id"] == str(vendor_id)))]
 
 
 def apply(cls: dict, checks: list, quantities: Optional[dict], vendor_id) -> tuple[Optional[dict], list[dict]]:
@@ -113,7 +122,7 @@ def apply(cls: dict, checks: list, quantities: Optional[dict], vendor_id) -> tup
     if cls.get("classification") != "Authorised" or not stricter:
         return None, precedents
     top = stricter[0]
-    where = "this vendor" if mode() == "same_vendor" else "a similar invoice"
+    where = "this vendor" if scope() == "same_vendor" else "a similar invoice"
     reason = (f"An approver previously refused {where} with the same check results and completion picture "
               f"({top['case_id']}: {top['from_cls']} -> {top['to_cls']}"
               + (f", note: \"{top['note'][:120]}\"" if top.get("note") else "") + "). "
@@ -125,7 +134,7 @@ def apply(cls: dict, checks: list, quantities: Optional[dict], vendor_id) -> tup
 def summary() -> dict:
     lessons = repo.list_lessons(active_only=False)
     active = [les for les in lessons if les["active"]]
-    return {"mode": mode(), "modes": MODES, "lessons": lessons[:100],
+    return {"enabled": enabled(), "scope": scope(), "scopes": SCOPES, "lessons": lessons[:100],
             "counts": {"active": len(active), "retired": len(lessons) - len(active),
                        "stricter": sum(les["direction"] == "stricter" for les in active),
                        "looser": sum(les["direction"] == "looser" for les in active),
