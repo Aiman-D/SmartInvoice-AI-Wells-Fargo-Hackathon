@@ -120,7 +120,7 @@ def sanitize_error(exc: Exception) -> str:
 def effective_provider() -> str:
     if settings.MOCK_MODE:
         return "mock"
-    raw = (settings.EMAIL_PROVIDER or "unconfigured").strip().lower()
+    raw = (settings.EMAIL_PROVIDER or "mock").strip().lower()
     if raw in ("smtp", "resend", "mock"):
         return raw
     return "unconfigured"
