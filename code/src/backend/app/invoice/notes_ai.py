@@ -69,7 +69,7 @@ def _literal(qty: int, text: str) -> bool:
     """Is this count actually written in the notes (digits or an English number word)?"""
     import re
     t = (text or "").lower()
-    if re.search(rf"(?<!\d)(?<!\d\.){qty}(?!\d|\.\d)", t):  # "repl 2." counts, "2.5" and "12" do not
+    if re.search(rf"(?<![1-9])(?<!\d\.)0*{qty}(?!\d|\.\d)", t):  # "08" counts as 8  # "repl 2." counts, "2.5" and "12" do not
         return True
     return any(n == qty and re.search(rf"\b{re.escape(w)}\b", t) for w, n in WORD_NUMBERS.items() if w != "no")
 
