@@ -1,59 +1,103 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" font-family="-apple-system, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1226" width="1400" height="1226" font-family="-apple-system, Helvetica, Arial, sans-serif">
 <defs>
 <marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334155"/></marker>
-<marker id="d" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#64748b"/></marker>
+<marker id="o" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#b45309"/></marker>
+<marker id="r" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#be185d"/></marker>
 </defs>
-<rect width="1200" height="900" fill="#fff"/>
-<text x="600" y="32" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">SmartInvoice AI: one invoice from upload to SAP or the exception queue</text>
-<g font-size="13" font-weight="700" text-anchor="middle" fill="#0f172a">
-<rect x="30" y="50" width="130" height="36" rx="6" fill="#e0f2fe" stroke="#0369a1"/><text x="95" y="73">User (UI)</text>
-<rect x="190" y="50" width="130" height="36" rx="6" fill="#e0f2fe" stroke="#0369a1"/><text x="255" y="73">FastAPI</text>
-<rect x="350" y="50" width="130" height="36" rx="6" fill="#ede9fe" stroke="#6d28d9"/><text x="415" y="73">Invoice agent</text>
-<rect x="510" y="50" width="130" height="36" rx="6" fill="#fef9c3" stroke="#a16207"/><text x="575" y="73">Extraction + OCR</text>
-<rect x="670" y="50" width="130" height="36" rx="6" fill="#fef9c3" stroke="#a16207"/><text x="735" y="73">Reference data</text>
-<rect x="830" y="50" width="130" height="36" rx="6" fill="#dcfce7" stroke="#15803d"/><text x="895" y="73">Rule engine</text>
-<rect x="990" y="50" width="90" height="36" rx="6" fill="#fef9c3" stroke="#a16207"/><text x="1035" y="73">LLM (opt.)</text>
-<rect x="1100" y="50" width="80" height="36" rx="6" fill="#f1f5f9" stroke="#475569"/><text x="1140" y="66" font-size="11">Mock SAP /</text><text x="1140" y="80" font-size="11">mailbox, DB</text>
-</g>
-<g stroke="#cbd5e1" stroke-dasharray="4 4"><line x1="95" y1="86" x2="95" y2="880"/><line x1="255" y1="86" x2="255" y2="880"/><line x1="415" y1="86" x2="415" y2="880"/><line x1="575" y1="86" x2="575" y2="880"/><line x1="735" y1="86" x2="735" y2="880"/><line x1="895" y1="86" x2="895" y2="880"/><line x1="1035" y1="86" x2="1035" y2="880"/><line x1="1140" y1="86" x2="1140" y2="880"/></g>
-<g font-size="12" fill="#0f172a" stroke="#334155" stroke-width="1.5">
-<line x1="95" y1="115" x2="253" y2="115" marker-end="url(#a)"/><text x="102" y="109" stroke="none">1 upload invoice (+ work order)</text>
-<line x1="255" y1="140" x2="413" y2="140" marker-end="url(#a)"/><text x="262" y="134" stroke="none">2 checks: size, file type, role</text>
-<line x1="415" y1="165" x2="573" y2="165" marker-end="url(#a)"/><text x="422" y="159" stroke="none">3 read document</text>
-<line x1="573" y1="188" x2="417" y2="188" stroke="#64748b" stroke-dasharray="5 3" marker-end="url(#d)"/><text x="425" y="182" stroke="none">fields, confidence, location</text>
-<line x1="415" y1="215" x2="733" y2="215" marker-end="url(#a)"/><text x="425" y="209" stroke="none">4 find work order, supplier, contract, approval, history</text>
-<line x1="733" y1="238" x2="417" y2="238" stroke="#64748b" stroke-dasharray="5 3" marker-end="url(#d)"/>
-<line x1="415" y1="265" x2="1033" y2="265" marker-end="url(#a)"/><text x="425" y="259" stroke="none">5 notes (injection-scanned and redacted) to LLM, optional, rules always run</text>
-<line x1="1033" y1="288" x2="417" y2="288" stroke="#64748b" stroke-dasharray="5 3" marker-end="url(#d)"/><text x="430" y="282" stroke="none">quantities; disagreement with rules = ambiguous</text>
-<line x1="415" y1="315" x2="893" y2="315" marker-end="url(#a)"/><text x="425" y="309" stroke="none">6 run 28 checks and classify</text>
-<line x1="893" y1="338" x2="417" y2="338" stroke="#64748b" stroke-dasharray="5 3" marker-end="url(#d)"/><text x="560" y="332" stroke="none">class, rationale, confidence, route</text>
-</g>
-<rect x="60" y="360" width="1100" height="30" rx="4" fill="#fee2e2" stroke="#b91c1c"/>
-<text x="610" y="380" text-anchor="middle" font-size="13" font-weight="700" fill="#7f1d1d">7 DECISION GATE (rules only): Authorised + all PASS + confidence at least 0.85 + up to $1,000 ?</text>
-
-<!-- Alt A -->
-<rect x="60" y="405" width="1100" height="150" rx="6" fill="#f0fdf4" stroke="#15803d"/>
-<text x="72" y="425" font-size="12" font-weight="700" fill="#14532d">YES: straight through</text>
-<g font-size="12" fill="#0f172a" stroke="#334155" stroke-width="1.5">
-<line x1="415" y1="455" x2="1138" y2="455" marker-end="url(#a)"/><text x="430" y="449" stroke="none">8a build payment request, submit to mock SAP, store case and audit entry</text>
-<line x1="1138" y1="480" x2="417" y2="480" stroke="#64748b" stroke-dasharray="5 3" marker-end="url(#d)"/><text x="430" y="474" stroke="none">SAP id, status submitted_to_sap</text>
-<line x1="415" y1="520" x2="257" y2="520" marker-end="url(#a)"/><line x1="255" y1="535" x2="97" y2="535" marker-end="url(#a)"/><text x="102" y="549" stroke="none">case view: evidence, checks, payload</text>
-</g>
-
-<!-- Alt B -->
-<rect x="60" y="570" width="1100" height="300" rx="6" fill="#fff7ed" stroke="#b45309"/>
-<text x="72" y="590" font-size="12" font-weight="700" fill="#78350f">NO: human review or exception</text>
-<g font-size="12" fill="#0f172a" stroke="#334155" stroke-width="1.5">
-<line x1="415" y1="620" x2="1138" y2="620" marker-end="url(#a)"/><text x="430" y="614" stroke="none">8b Authorised but held: build payment request, do NOT submit (pending approval)</text>
-<line x1="415" y1="650" x2="1138" y2="650" marker-end="url(#a)"/><text x="430" y="644" stroke="none">8c Work not done / Dispute / Need Review: email to responsible contact, case to exception queue</text>
-</g>
-<rect x="70" y="672" width="1080" height="28" rx="4" fill="#ffedd5" stroke="#b45309" stroke-dasharray="6 3"/>
-<text x="610" y="691" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">9 HUMAN REVIEW POINT: approver (company or admin role) opens the case with the evidence</text>
-<g font-size="12" fill="#0f172a" stroke="#334155" stroke-width="1.5">
-<line x1="95" y1="725" x2="253" y2="725" marker-end="url(#a)"/><text x="102" y="719" stroke="none">10 approve / reject / override + note</text>
-<line x1="255" y1="750" x2="413" y2="750" marker-end="url(#a)"/><text x="262" y="744" stroke="none">11 role check, status check</text>
-<line x1="415" y1="778" x2="1138" y2="778" marker-end="url(#a)"/><text x="430" y="772" stroke="none">12a approve: submit payment request to mock SAP; log actor, time, note</text>
-<line x1="415" y1="806" x2="1138" y2="806" marker-end="url(#a)"/><text x="430" y="800" stroke="none">12b reject: close case; log. Override to Authorised: back to pending approval, never paid directly</text>
-<line x1="415" y1="840" x2="97" y2="840" stroke="#64748b" stroke-dasharray="5 3" marker-end="url(#d)"/><text x="130" y="834" stroke="none">updated case, audit trail shows the override</text>
-</g>
+<rect width="1400" height="1226" fill="#ffffff"/>
+<text x="700.0" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">SmartInvoice AI: one invoice from upload to payment or the exception queue</text>
+<text x="700.0" y="58" text-anchor="middle" font-size="13" font-weight="400" fill="#475569">Solid arrows always run. Dashed orange arrows run only when an AI provider is configured; the rules decide either way.</text>
+<rect x="35" y="80" width="150" height="40" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+<text x="110.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0c4a6e">User / UI</text>
+<line x1="110" y1="120" x2="110" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<rect x="203" y="80" width="150" height="40" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+<text x="278.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0c4a6e">FastAPI</text>
+<line x1="278" y1="120" x2="278" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<rect x="371" y="80" width="150" height="40" rx="8" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.5"/>
+<text x="446.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#3b0764">LangGraph agent</text>
+<line x1="446" y1="120" x2="446" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<rect x="539" y="80" width="150" height="40" rx="8" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.5"/>
+<text x="614.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#3b0764">Extraction + OCR</text>
+<line x1="614" y1="120" x2="614" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<rect x="707" y="80" width="150" height="40" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="782.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Reference data</text>
+<line x1="782" y1="120" x2="782" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<rect x="875" y="80" width="150" height="40" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>
+<text x="950.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#78350f">AI + guardrails</text>
+<line x1="950" y1="120" x2="950" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<rect x="1043" y="80" width="150" height="40" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="1118.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">Rule engine</text>
+<line x1="1118" y1="120" x2="1118" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<rect x="1211" y="80" width="150" height="40" rx="8" fill="#ecfeff" stroke="#0e7490" stroke-width="1.5"/>
+<text x="1286.0" y="104.0" text-anchor="middle" font-size="13" font-weight="700" fill="#164e63">SAP / mail / DB</text>
+<line x1="1286" y1="120" x2="1286" y2="1211" stroke="#cbd5e1" stroke-dasharray="4 4"/>
+<path d="M110,150 L276,150" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="118" y="144" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">1 upload invoice (+ work order), or start a batch job</text>
+<path d="M278,180 L444,180" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="286" y="174" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">2 role, rate limit, file type from bytes, 10 MB, sha256 cache check</text>
+<path d="M446,210 L612,210" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="204" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">3 extract_invoice: text PDF, or deskew + Tesseract OCR</text>
+<path d="M614,240 L448,240" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+<text x="454" y="234" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">fields with value, confidence and position</text>
+<path d="M446,270 L948,270" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#o)"/>
+<text x="454" y="264" text-anchor="start" font-size="11.5" font-weight="400" fill="#78350f">3a vision_assist only if a field &lt; 85% or fails a cross-check</text>
+<path d="M950,300 L448,300" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#o)"/>
+<text x="454" y="294" text-anchor="start" font-size="11.5" font-weight="400" fill="#78350f">value kept only if format, supplier, WO and line maths agree</text>
+<path d="M446,330 L780,330" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="324" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">4 work_order + master_data: WO, supplier, contract, approval tier, history</text>
+<path d="M782,360 L448,360" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+<text x="454" y="354" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">linked records</text>
+<rect x="436" y="374" width="420" height="26" rx="6" fill="#ede9fe" stroke="#6d28d9"/>
+<text x="444" y="391" text-anchor="start" font-size="11.5" font-weight="700" fill="#3b0764">5 three readers run in parallel (LangGraph fan-out)</text>
+<path d="M446,426 L1116,426" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="420" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">5a match_lines: line items against the work order</text>
+<path d="M446,456 L948,456" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#o)"/>
+<text x="454" y="450" text-anchor="start" font-size="11.5" font-weight="400" fill="#78350f">5b analyse_notes: rules always; AI second reader on redacted notes through NeMo rails</text>
+<path d="M950,486 L448,486" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#o)"/>
+<text x="454" y="480" text-anchor="start" font-size="11.5" font-weight="400" fill="#78350f">counts only accepted if that number is written in the notes</text>
+<path d="M446,516 L948,516" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#o)"/>
+<text x="454" y="510" text-anchor="start" font-size="11.5" font-weight="400" fill="#78350f">5c readers disagree: reconcile_notes, AI must quote the exact words</text>
+<path d="M446,546 L1116,546" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="540" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">5d screen_text: injection and pressure wording</text>
+<path d="M446,576 L1116,576" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="570" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">6 run_checks (28) and classify: Need Review &gt; Work not done &gt; Dispute &gt; Authorised</text>
+<path d="M1118,606 L448,606" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+<text x="454" y="600" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">class, reason, confidence, failed checks</text>
+<rect x="436" y="620" width="560" height="26" rx="6" fill="#dcfce7" stroke="#15803d"/>
+<text x="444" y="637" text-anchor="start" font-size="11.5" font-weight="700" fill="#14532d">7 decide (rules only): Authorised + all PASS + confidence and amount</text>
+<text x="444" y="658" text-anchor="start" font-size="11.5" font-weight="400" fill="#14532d">   within the auto-pay policy (admin-set; default 85% and $1,000)</text>
+<rect x="20" y="664" width="1360" height="24" rx="6" fill="#ecfeff" stroke="#0e7490"/>
+<text x="30" y="681" text-anchor="start" font-size="12" font-weight="700" fill="#164e63">YES, straight through</text>
+<path d="M446,714 L1284,714" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="708" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">8a build payment request, submit to mock SAP with Idempotency-Key; audit entry; notify AP</text>
+<path d="M1286,744 L112,744" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+<text x="118" y="738" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">case: submitted_to_sap, SAP id, evidence</text>
+<rect x="20" y="758" width="1360" height="24" rx="6" fill="#ecfeff" stroke="#0e7490"/>
+<text x="30" y="775" text-anchor="start" font-size="12" font-weight="700" fill="#164e63">NO: held for a person</text>
+<path d="M446,808 L1284,808" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="802" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">8b Authorised but held: request built, not submitted (pending_approval); email the approver</text>
+<path d="M446,838 L1284,838" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="454" y="832" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">8c Work not done / Dispute / Need Review: exception email + single-use vendor link; exception queue</text>
+<rect x="20" y="852" width="1360" height="24" rx="6" fill="#fce7f3" stroke="#be185d"/>
+<text x="30" y="869" text-anchor="start" font-size="12" font-weight="700" fill="#831843">Human review (company or admin role)</text>
+<path d="M110,902 L276,902" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="118" y="896" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">9 open case: evidence, checks, agent graph, precedents from approver learning</text>
+<path d="M110,932 L948,932" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#o)"/>
+<text x="118" y="926" text-anchor="start" font-size="11.5" font-weight="400" fill="#78350f">9a optional: Run review agent, read-only tool loop (max 6 calls), through the rails</text>
+<path d="M950,962 L112,962" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#o)"/>
+<text x="118" y="956" text-anchor="start" font-size="11.5" font-weight="400" fill="#78350f">recommendation + vendor draft (writer + critic, fact-checked; template fallback)</text>
+<path d="M110,992 L276,992" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="118" y="986" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">10 approve / reject / override, with a note</text>
+<path d="M278,1022 L1284,1022" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="286" y="1016" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">11 maker-checker and status check; approve: submit to mock SAP; log actor, time, note</text>
+<path d="M278,1052 L444,1052" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="286" y="1046" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">12 the decision is stored as a lesson (stricter ones can hold similar invoices)</text>
+<path d="M1286,1082 L112,1082" fill="none" stroke="#334155" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+<text x="118" y="1076" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">updated case; outcome.xlsx row appears once it is decided</text>
+<rect x="20" y="1096" width="1360" height="24" rx="6" fill="#fce7f3" stroke="#be185d"/>
+<text x="30" y="1113" text-anchor="start" font-size="12" font-weight="700" fill="#831843">Vendor loop</text>
+<path d="M110,1146 L276,1146" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="118" y="1140" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">13 vendor opens the single-use link, replies or uploads a corrected invoice</text>
+<path d="M278,1176 L444,1176" fill="none" stroke="#334155" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="286" y="1170" text-anchor="start" font-size="11.5" font-weight="400" fill="#0f172a">14 rules re-run on the new invoice; a person still approves before any payment</text>
 </svg>
