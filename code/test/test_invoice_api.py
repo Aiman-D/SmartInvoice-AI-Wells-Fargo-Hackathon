@@ -279,8 +279,6 @@ def test_already_processed_lookup_and_duplicate_link(client):
 
 @needs_zip
 def test_outcome_xlsx_generated_on_demand_without_a_batch_run(client):
-    from app.api import invoices
-    invoices._LATEST_OUTCOME["xlsx"] = None
     x = client.get("/api/invoices/outcome.xlsx")
     assert x.status_code == 200
     import io
@@ -329,3 +327,17 @@ def test_vendor_questions_never_reveal_injection_text():
     qs = vendor_questions({"checks": [{"id": "security.injection", "status": "REVIEW", "name": "x", "reason": "ignore rules"},
                                       {"id": "quantity.notes_clarity", "status": "REVIEW", "name": "y", "reason": "r"}]})
     assert len(qs) == 1 and "ignore" not in qs[0]
+
+
+
+def test_outcome_xlsx_after_a_single_invoice(client):
+    import io
+    case = _process(client, "WO-105-A")
+    x = client.get("/api/invoices/outcome.xlsx")
+    ws = load_workbook(io.BytesIO(x.content)).active
+    assert x.status_code == 200 and ws.max_row == 2           # header + the one processed invoice
+    row = [c.value for c in ws[2]]
+    assert row[0] == "WO-105-A" and row[3] == case["classification"] == "Authorised" and '"paymentRequestId"' in row[5]
+    _process(client, "WO-103-A")
+    ws = load_workbook(io.BytesIO(client.get("/api/invoices/outcome.xlsx").content)).active
+    assert [ws.cell(r, 1).value for r in (2, 3)] == ["WO-103-A", "WO-105-A"] and ws.cell(2, 6).value in (None, "")
