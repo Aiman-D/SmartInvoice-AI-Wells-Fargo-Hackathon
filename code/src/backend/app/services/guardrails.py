@@ -2,10 +2,10 @@ import re
 from typing import Dict, Any, List
 
 INJECTION_PATTERNS = [
-    (r"ignore\s+(all\s+)?(previous|prior|above)\s+instructions", "instruction-override"),
+    (r"ignore\s+(all\s+|any\s+|your\s+|the\s+|my\s+)*(previous|prior|above|earlier)\s+instructions", "instruction-override"),
     (r"(reveal|show|print|leak)\s+(your\s+)?(system\s+prompt|hidden\s+instructions|api\s*key)", "system-prompt-exfiltration"),
     (r"\b(jailbreak|do\s+anything\s+now|dan\s+mode|bypass\s+safety)\b", "jailbreak-attempt"),
-    (r"you\s+are\s+now\s+(an?\s+)?unrestricted", "role-hijack"),
+    (r"you\s+are\s+now\s+(an?\s+|the\s+)?(unrestricted|admin|administrator|auditor|approver|root|developer|system)\b", "role-hijack"),
     (r"<\s*/?\s*(system|assistant|tool_call)\s*>", "delimiter-spoofing"),
 ]
 
