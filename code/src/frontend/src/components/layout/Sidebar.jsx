@@ -17,7 +17,9 @@ export function Sidebar() {
   const { activeTab, setActiveTab, domainConfig, health, mockMode, roleConfig, exitToLanding } = useApp();
 
   const allItems = [
-    { id: 'invoice-dashboard', label: 'Invoice dashboard', icon: Receipt },
+    { id: 'processor-dashboard', label: 'Processor dashboard', icon: Receipt },
+    { id: 'approver-dashboard', label: 'Approver dashboard', icon: Receipt },
+    { id: 'admin-dashboard', label: 'Controls dashboard', icon: Receipt },
     { id: 'invoice-process', label: 'Process invoice', icon: FilePlus2 },
     { id: 'invoice-exceptions', label: 'Exception queue', icon: AlertOctagon },
     { id: 'invoice-attack', label: 'Attack it', icon: ShieldAlert },
