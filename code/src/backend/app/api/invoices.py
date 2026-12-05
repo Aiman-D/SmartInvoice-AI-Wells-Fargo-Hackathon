@@ -129,6 +129,13 @@ def pipeline_graph():
             "conditional": {"extract_invoice": ["vision_assist", "work_order"]}}
 
 
+@router.get("/guardrails")
+def guardrails_status():
+    """NeMo Guardrails engine, rails and how many model inputs/answers were checked and blocked."""
+    from app.services import nemo_rails
+    return nemo_rails.status()
+
+
 @router.get("/outcome.xlsx")
 async def outcome_xlsx():
     """The filled organiser outcome.xlsx. Uses the latest batch run; if none has run yet, runs the 20 samples now

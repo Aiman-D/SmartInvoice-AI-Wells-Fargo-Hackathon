@@ -15,7 +15,7 @@ import logging
 from typing import Any, Optional
 
 from app.core.config import settings
-from app.services import ai_service
+from app.services import ai_service, nemo_rails
 from app.services.guardrails import inspect_and_sanitize
 
 from .quantities import WORD_NUMBERS, parse_quantities, strip_boilerplate
@@ -95,9 +95,11 @@ async def _ask_llm(wo_desc: str, notes_text: str) -> Optional[dict]:
     prompt = (f"Work order description (context only):\n<document>{safe_desc}</document>\n\n"
               f"Completion notes to analyse:\n<document>{guard['sanitized_text']}</document>")
     try:
-        raw = await asyncio.wait_for(
+        raw = await nemo_rails.guarded(notes_text or "", lambda: asyncio.wait_for(
             ai_service.generate_llm_text(settings.active_ai_provider, SYSTEM_PROMPT, prompt, json_mode=True),
-            timeout=LLM_TIMEOUT_SECONDS)
+            timeout=LLM_TIMEOUT_SECONDS), "notes reader")
+        if raw is None:
+            return None  # a NeMo rail blocked the input or the answer: rules only
         data = ai_service._extract_json(raw) if isinstance(raw, str) else raw
         return data if isinstance(data, dict) else None
     except Exception as exc:  # noqa: BLE001 - LLM is optional, never fatal
