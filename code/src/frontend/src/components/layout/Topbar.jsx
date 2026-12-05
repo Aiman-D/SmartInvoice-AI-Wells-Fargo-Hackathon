@@ -83,6 +83,7 @@ export function Topbar() {
             {health.connected ? `Connected \u00b7 ${health.latencyMs}ms` : 'API offline'}
           </button>
 
+          {FEATURES.OFFLINE_DEMO && (
           <button
             onClick={toggleMockMode}
             role="switch"
@@ -103,6 +104,7 @@ export function Topbar() {
             </span>
             <span className={mockMode ? 'font-medium text-warn' : ''}>Offline demo</span>
           </button>
+          )}
 
           {FEATURES.AUTH &&
             (user ? (
