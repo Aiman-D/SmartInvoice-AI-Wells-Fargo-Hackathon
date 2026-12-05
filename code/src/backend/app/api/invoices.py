@@ -112,6 +112,16 @@ async def batch(use_ai: bool = False):
     return {"rows": result["rows"], "metrics": result["metrics"], "outcome_url": "/api/invoices/outcome.xlsx"}
 
 
+@router.post("/reset")
+def reset_cases(user=Depends(require_roles_if_rbac("admin"))):
+    """Admin only: clear all cases (demo reset). The audit log is kept and records who cleared what."""
+    n = repo.clear_cases()
+    _LATEST_OUTCOME["xlsx"] = None
+    actor = (user.get("email") if isinstance(user, dict) else None) or "admin"
+    repo.audit_append(None, actor, "cases_cleared", {"cases": n})
+    return {"cleared": n}
+
+
 @router.get("/graph")
 def pipeline_graph():
     """The agent pipeline as a LangGraph graph (Mermaid), drawn from the compiled graph the agent runs."""

@@ -50,6 +50,7 @@ export const invoiceApi = {
     return call('/invoices/existing', { method: 'POST', body: fd });
   },
   batch: () => call('/invoices/batch', { method: 'POST', timeout: 300000 }),
+  resetCases: () => call('/invoices/reset', { method: 'POST' }),
   cases: (status) => call(`/invoices/cases${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   getCase: (id) => call(`/invoices/cases/${encodeURIComponent(id)}`),
   decide: (id, payload) => call(`/invoices/cases/${encodeURIComponent(id)}/decision`, { method: 'POST', body: payload }),
