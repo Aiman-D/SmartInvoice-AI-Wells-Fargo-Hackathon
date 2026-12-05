@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { RefreshCw, FilePlus2 } from 'lucide-react';
+import { RefreshCw, FilePlus2, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { invoiceApi } from '../lib/invoiceApi';
 import { OutcomeButton } from '../components/invoice/OutcomeButton';
@@ -12,7 +12,8 @@ import { VendorRiskCard } from '../components/invoice/VendorRisk';
 import { ClassBadge, StatusBadge, ConfBar, SimpleTable, BackendRequired, useBackendReady, openCase, pct, fmtTime, CLASSES } from '../components/invoice/shared';
 
 export function InvoiceDashboardPage() {
-  const { setActiveTab } = useApp();
+  const { setActiveTab, activeRole, addToast } = useApp();
+  const [clearing, setClearing] = useState(false);
   const { ready } = useBackendReady();
   const [dash, setDash] = useState(null);
   const [cases, setCases] = useState([]);
@@ -38,6 +39,21 @@ export function InvoiceDashboardPage() {
     if (ready) load();
   }, [ready, load]);
 
+  const clearCases = async () => {
+    if (!window.confirm('Delete all cases for a fresh demo? The audit log is kept. This cannot be undone.')) return;
+    setClearing(true);
+    try {
+      const r = await invoiceApi.resetCases();
+      addToast(`Cleared ${r.cleared} cases`, 'success');
+      await load();
+      setRefreshKey((k) => k + 1);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setClearing(false);
+    }
+  };
+
   const refresh = useCallback(() => {
     setRefreshKey((k) => k + 1);
     load();
@@ -56,7 +72,13 @@ export function InvoiceDashboardPage() {
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={refresh} loading={loading} disabled={!ready}><RefreshCw /> Refresh</Button>
-            <OutcomeButton disabled={!ready} onError={setError} />
+            <OutcomeButton disabled={!ready} onError={setError} onDone={() => { load(); setRefreshKey((k) => k + 1); }} />
+            {activeRole === 'admin' && (
+              <Button variant="secondary" size="sm" loading={clearing} disabled={!ready} onClick={clearCases}
+                title="Admin: delete all cases for a fresh demo. The audit log is kept.">
+                <Trash2 /> Clear cases
+              </Button>
+            )}
             <Button size="sm" onClick={() => setActiveTab('invoice-process')}><FilePlus2 /> Process invoice</Button>
           </>
         }

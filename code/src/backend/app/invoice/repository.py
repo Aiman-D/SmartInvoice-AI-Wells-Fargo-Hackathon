@@ -63,8 +63,10 @@ def next_case_id() -> str:
     """Reserve the next id by inserting a placeholder row inside the (globally locked) session, so
     parallel workers can never receive the same id. save_case later replaces the placeholder."""
     with session() as c:
-        row = c.execute("SELECT MAX(CAST(SUBSTR(id, 6) AS INTEGER)) FROM invoice_cases").fetchone()
-        cid = f"CASE-{(row[0] or 0) + 1:04d}"
+        row = c.execute("SELECT MAX(n) FROM (SELECT MAX(CAST(SUBSTR(id, 6) AS INTEGER)) AS n FROM invoice_cases "
+                        "UNION ALL SELECT MAX(CAST(SUBSTR(case_id, 6) AS INTEGER)) FROM case_audit "
+                        "WHERE case_id LIKE 'CASE-%')").fetchone()
+        cid = f"CASE-{(row[0] or 0) + 1:04d}"  # never reuse an id the audit log has seen (after a clear)
         stamp = now()
         c.execute("INSERT INTO invoice_cases (id, status, data_json, created_at, updated_at) VALUES (?,?,?,?,?)",
                   (cid, "reserved", "{}", stamp, stamp))
@@ -179,6 +181,16 @@ def sha256_hex(data: bytes) -> str:
 def register_file_hash(sha: str, case_id: str, doc: str = "invoice") -> None:
     with session() as c:
         c.execute("INSERT OR IGNORE INTO file_hashes (sha256, case_id, doc) VALUES (?,?,?)", (sha, case_id, doc))
+
+
+def clear_cases() -> int:
+    """Delete every case and its documents, emails, SAP requests, hashes and vendor links. The hash-chained
+    audit log is kept (it records the clear), and new case ids continue after the last audited one."""
+    with session() as c:
+        n = c.execute("SELECT COUNT(*) FROM invoice_cases WHERE status != 'reserved'").fetchone()[0]
+        for table in ("invoice_cases", "case_documents", "mailbox", "sap_requests", "file_hashes", "vendor_tokens"):
+            c.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
+    return n
 
 
 def find_hash_duplicates(sha: str, exclude_case: Optional[str] = None) -> list[str]:

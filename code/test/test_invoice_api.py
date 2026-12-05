@@ -286,3 +286,21 @@ def test_outcome_xlsx_generated_on_demand_without_a_batch_run(client):
     import io
     ws = load_workbook(io.BytesIO(x.content)).active
     assert ws.title == "Classification" and ws.max_row == 21
+
+
+@needs_zip
+def test_batch_reuses_processed_sample_and_admin_can_clear(client):
+    first = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false")
+    assert first.status_code == 200
+    rows = client.post("/api/invoices/batch?use_ai=false").json()["rows"]
+    assert len(rows) == 20 and next(r for r in rows if r["wo"] == "WO-101-A")["case_id"] == first.json()["id"]
+    client.post("/api/invoices/batch?use_ai=false")
+    assert len(client.get("/api/invoices/cases").json()) == 20  # a second run files nothing new
+    tok = lambda role: client.post("/api/auth/demo-switch", json={"role": role}).json()["access_token"]  # noqa: E731
+    for role in ("user", "company"):
+        assert client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok(role)}"}).status_code == 403
+    ok = client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok('admin')}"})
+    assert ok.status_code == 200 and ok.json()["cleared"] == 20
+    assert client.get("/api/invoices/cases").json() == []
+    again = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false").json()
+    assert int(again["id"][5:]) > 20  # ids continue after the cleared ones
