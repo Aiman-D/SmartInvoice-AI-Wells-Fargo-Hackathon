@@ -8,7 +8,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core.security import get_optional_user, require_roles_if_rbac
-from app.invoice import agent, attack, costs, repository as repo, review_agent, vendor_risk
+from app.invoice import agent, attack, costs, learning, repository as repo, review_agent, vendor_risk
 from app.invoice.documents import render_page_png
 
 router = APIRouter(prefix="/invoices", tags=["SmartInvoice"])
@@ -120,6 +120,36 @@ def reset_cases(user=Depends(require_roles_if_rbac("admin"))):
     actor = (user.get("email") if isinstance(user, dict) else None) or "admin"
     repo.audit_append(None, actor, "cases_cleared", {"cases": n})
     return {"cleared": n}
+
+
+class LearningSettingsIn(BaseModel):
+    enabled: Optional[bool] = None
+    scope: Optional[Literal["same_vendor", "all_vendors"]] = None
+
+
+def _actor(user) -> str:
+    return (user.get("email") if isinstance(user, dict) else None) or "admin"
+
+
+@router.get("/learning")
+def learning_summary(user=Depends(require_roles_if_rbac("company", "admin"))):
+    """Approver learning: the scope an admin chose and the lessons taken from past decisions."""
+    return learning.summary()
+
+
+@router.put("/learning/settings")
+def set_learning(body: LearningSettingsIn, user=Depends(require_roles_if_rbac("admin"))):
+    """Admin only: turn learning on or off, and apply lessons to the same vendor or to all vendors."""
+    return learning.configure(_actor(user), on=body.enabled, new_scope=body.scope)
+
+
+@router.delete("/learning/lessons/{lesson_id}")
+def retire_lesson(lesson_id: int, user=Depends(require_roles_if_rbac("admin"))):
+    """Admin only: stop using one lesson. It stays listed as retired."""
+    if not repo.retire_lesson(lesson_id):
+        raise HTTPException(404, "Lesson not found or already retired")
+    repo.audit_append(None, _actor(user), "lesson_retired", {"lesson_id": lesson_id})
+    return {"retired": lesson_id}
 
 
 @router.get("/graph")

@@ -10,6 +10,7 @@ import { useConfirm } from '../components/ui/ConfirmDialog';
 import { ReviewAgentPanel } from '../components/invoice/ReviewAgentPanel';
 import { CaseCostCard } from '../components/invoice/CostPanel';
 import { AgentGraph } from '../components/invoice/AgentGraph';
+import { PrecedentsCard } from '../components/invoice/LearningCard';
 import { WhatWouldPass } from '../components/invoice/WhatWouldPass';
 import { issues } from '../components/invoice/Verdict';
 import { BackendRequired, useBackendReady, currentCaseId, openCase, caseCurrency, CLASSES, relativeTime } from '../components/invoice/shared';
@@ -317,6 +318,12 @@ export function CaseDetailPage() {
           )}
         </div>
       ) : null}
+
+      {c.precedents?.length > 0 && (
+        <div className="mt-6">
+          <PrecedentsCard precedents={c.precedents} />
+        </div>
+      )}
 
       {/* Reconciliation: real amounts and quantities, side by side */}
       <section aria-label="Reconciliation" className="mt-9 grid border-y border-line lg:grid-cols-2 lg:divide-x lg:divide-line">

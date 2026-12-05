@@ -27,6 +27,12 @@ CREATE TABLE IF NOT EXISTS file_hashes (
     sha256 TEXT, case_id TEXT, doc TEXT, PRIMARY KEY (sha256, case_id, doc));
 CREATE TABLE IF NOT EXISTS vendor_tokens (
     token_hash TEXT PRIMARY KEY, case_id TEXT, created_at TEXT, expires_at TEXT, used_at TEXT);
+CREATE TABLE IF NOT EXISTS approver_lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, actor TEXT, case_id TEXT, vendor_id TEXT,
+    signature TEXT NOT NULL, from_cls TEXT, to_cls TEXT, direction TEXT NOT NULL, note TEXT,
+    active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS learning_settings (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);
 """
 
 
@@ -188,7 +194,8 @@ def clear_cases() -> int:
     audit log is kept (it records the clear), and new case ids continue after the last audited one."""
     with session() as c:
         n = c.execute("SELECT COUNT(*) FROM invoice_cases WHERE status != 'reserved'").fetchone()[0]
-        for table in ("invoice_cases", "case_documents", "mailbox", "sap_requests", "file_hashes", "vendor_tokens"):
+        for table in ("invoice_cases", "case_documents", "mailbox", "sap_requests", "file_hashes",
+                      "vendor_tokens", "approver_lessons"):
             c.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
     return n
 
@@ -303,3 +310,44 @@ def use_vendor_token(token: str) -> bool:
         cur = c.execute("UPDATE vendor_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL",
                         (now(), _token_hash(token)))
         return cur.rowcount == 1
+
+
+# ------------------------------------------------------------------ approver learning
+_LESSON_COLS = ("id", "created_at", "actor", "case_id", "vendor_id", "signature", "from_cls", "to_cls",
+                "direction", "note", "active")
+
+
+def add_lesson(rec: dict) -> dict:
+    stamp = now()
+    with session() as c:
+        cur = c.execute(
+            "INSERT INTO approver_lessons (created_at, actor, case_id, vendor_id, signature, from_cls, to_cls, "
+            "direction, note) VALUES (?,?,?,?,?,?,?,?,?)",
+            (stamp, rec.get("actor"), rec.get("case_id"), rec.get("vendor_id"), rec["signature"],
+             rec.get("from_cls"), rec.get("to_cls"), rec["direction"], rec.get("note")))
+        lesson_id = cur.lastrowid
+    return {**rec, "id": lesson_id, "created_at": stamp, "active": True}
+
+
+def list_lessons(active_only: bool = True) -> list[dict]:
+    q = "SELECT " + ", ".join(_LESSON_COLS) + " FROM approver_lessons"
+    with session() as c:
+        rows = c.execute(q + (" WHERE active = 1" if active_only else "") + " ORDER BY id DESC").fetchall()
+    return [{**dict(zip(_LESSON_COLS, r)), "active": bool(r[-1])} for r in rows]
+
+
+def retire_lesson(lesson_id: int) -> bool:
+    with session() as c:
+        return c.execute("UPDATE approver_lessons SET active = 0 WHERE id = ? AND active = 1", (lesson_id,)).rowcount > 0
+
+
+def get_setting(key: str, default: str) -> str:
+    with session() as c:
+        row = c.execute("SELECT value FROM learning_settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def save_setting(key: str, value: str, actor: str) -> None:
+    with session() as c:
+        c.execute("INSERT OR REPLACE INTO learning_settings (key, value, updated_at, updated_by) VALUES (?,?,?,?)",
+                  (key, value, now(), actor))

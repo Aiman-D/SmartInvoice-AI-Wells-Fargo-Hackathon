@@ -3,7 +3,6 @@ import { ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
-import { rememberRoleRequest } from '../../lib/roleRequest';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -18,7 +17,6 @@ export function AuthModal({ forceOpen = false }) {
   } = useApp();
   const [mode, setMode] = useState('login');
   const [selectedRole, setSelectedRole] = useState('user');
-  const [inviteCode, setInviteCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -28,7 +26,6 @@ export function AuthModal({ forceOpen = false }) {
   useEffect(() => {
     if (authModalOpen) {
       setPassword('');
-      setInviteCode('');
       setError('');
     }
   }, [authModalOpen]);
@@ -48,22 +45,12 @@ export function AuthModal({ forceOpen = false }) {
               email: email.trim(),
               password,
               role: selectedRole,
-              invite_code: inviteCode.trim(),
               mockMode,
             });
       setUser(res.user);
       setAuthModalOpen(false);
       setPassword('');
-      setInviteCode('');
-      if (mode === 'register' && res.user?.requested_role) {
-        rememberRoleRequest(res.user.email, res.user.requested_role);
-        addToast(
-          `Account created as ${ROLES[res.user.role]?.label || res.user.role}. ${ROLES[res.user.requested_role]?.label || res.user.requested_role} access requested.`,
-          'info'
-        );
-      } else {
-        addToast(`Signed in as ${res.user.name} (${ROLES[res.user.role]?.label || res.user.role})`, 'success');
-      }
+      addToast(`Signed in as ${res.user.name} (${ROLES[res.user.role]?.label || res.user.role})`, 'success');
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -90,10 +77,7 @@ export function AuthModal({ forceOpen = false }) {
                 <select
                   className={inputClass}
                   value={selectedRole}
-                  onChange={(e) => {
-                    setSelectedRole(e.target.value);
-                    if (e.target.value === 'user') setInviteCode('');
-                  }}
+                  onChange={(e) => setSelectedRole(e.target.value)}
                 >
                   {ROLE_ORDER.map((rk) => (
                     <option key={rk} value={rk}>
@@ -102,18 +86,6 @@ export function AuthModal({ forceOpen = false }) {
                   ))}
                 </select>
               </div>
-              {selectedRole !== 'user' && (
-                <div>
-                  <label className="label">Invite code (optional)</label>
-                  <input
-                    type="password"
-                    className={inputClass}
-                    placeholder="Leave blank to request Admin approval"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                  />
-                </div>
-              )}
               <div>
                 <label className="label">Full name</label>
                 <input
@@ -124,12 +96,9 @@ export function AuthModal({ forceOpen = false }) {
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              {selectedRole !== 'user' && (
-                <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
-                  With a valid invite code you get {ROLES[selectedRole].label} right away. Without one, you start as AP Processor until an Auditor / Admin
-                  approves the request.
-                </p>
-              )}
+              <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
+                {ROLES[selectedRole].subtitle}
+              </p>
             </>
           )}
           <div>

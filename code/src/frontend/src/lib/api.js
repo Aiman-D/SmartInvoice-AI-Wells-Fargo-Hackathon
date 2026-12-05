@@ -111,6 +111,10 @@ async function request(path, options = {}) {
       throw err;
     }
     return await res.json();
+  } catch (err) {
+    if (typeof err?.status === 'number') throw err;
+    const target = API_BASE || window.location.origin;
+    throw new Error(`Cannot reach backend API (${target}). Start the backend server or enable Offline Demo mode.`);
   } finally {
     clearTimeout(timeout);
   }
@@ -142,12 +146,12 @@ export const api = {
     return res;
   },
 
-  async register({ name, email, password, org = '', role = 'user', invite_code = '', mockMode = false }) {
+  async register({ name, email, password, org = '', role = 'user', mockMode = false }) {
     if (mockMode) {
-      // Offline demo has no invite codes: like the server without codes, it creates an AP Processor with a pending request.
       const key = String(email).trim().toLowerCase();
       if (localMockUsers.some((u) => u.email === key)) throw new Error('Email already registered');
-      const user = { email: key, name, role: 'user', org: org || 'Workspace', status: 'active', requested_role: role !== 'user' ? role : '' };
+      const assignedRole = ['user', 'company', 'admin'].includes(role) ? role : 'user';
+      const user = { email: key, name, role: assignedRole, org: org || 'Workspace', status: 'active', requested_role: '' };
       localMockUsers = [...localMockUsers, user];
       mockSession = user;
       const token = 'mock-jwt-token-demo';
@@ -161,7 +165,6 @@ export const api = {
         email,
         password,
         role,
-        ...(invite_code && invite_code.trim() ? { invite_code: invite_code.trim() } : {}),
         ...(org && org.trim() ? { org: org.trim() } : {}),
       }),
     });

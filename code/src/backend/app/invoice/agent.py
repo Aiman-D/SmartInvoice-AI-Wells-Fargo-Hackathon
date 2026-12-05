@@ -35,6 +35,7 @@ from .outcome import write_outcome_xlsx
 from .payment import build_payment_request
 from . import line_match, text_screen, vision_reader
 from . import costs
+from . import learning
 from .rules import INJECTION_PATTERNS, RULE_VERSION, injection_hit, chk, classify, decide, money, num, run_checks, val
 
 try:  # S3's content-hash cache; same signature as load_document
@@ -255,6 +256,7 @@ class PipelineState(TypedDict, total=False):
     dups: list
     inv_sha: str
     cls: dict
+    precedents: list
     decision: dict
     result: dict
 
@@ -423,8 +425,19 @@ async def _n_run_checks(s: PipelineState) -> dict:
 async def _n_classify(s: PipelineState) -> dict:
     t0 = time.perf_counter()
     cls = _force_review(classify(s["wo"], s["inv"], s["rules_notes"], s["checks"]), s["extra"])
-    return {"cls": cls, "trace": _row("classify", "rules.classify", "ok",
-                                      f"{cls['classification']} (confidence {cls['confidence']:.0%}).", t0)}
+    out: dict = {}
+    # Approver learning can only hold an invoice that would otherwise be Authorised; other precedents are shown.
+    lesson_check, precedents = learning.apply(cls, s["checks"], (s.get("na") or {}).get("quantities"),
+                                              (s.get("refs") or {}).get("vendor_id"))
+    if lesson_check:
+        cls = _force_review(cls, [lesson_check])
+        out["checks"] = s["checks"] + [lesson_check]
+    trace = _row("classify", "rules.classify", "ok", f"{cls['classification']} (confidence {cls['confidence']:.0%}).", t0)
+    if precedents:
+        trace += (_row("approver_precedent", "learning.apply", "review" if lesson_check else "ok",
+                          f"{len(precedents)} similar past decision(s) ({learning.scope().replace('_', ' ')})"
+                          + ("; held for a person." if lesson_check else "; shown to the approver, result unchanged."), t0))
+    return {**out, "cls": cls, "precedents": precedents, "trace": trace}
 
 
 async def _n_decide(s: PipelineState) -> dict:
@@ -450,6 +463,7 @@ async def _n_decide(s: PipelineState) -> dict:
         "idempotency_key": idempotency_key(refs["vendor_id"], inv_no, refs["total"], wo_no),
         "file_sha256": {"invoice": s["inv_sha"], "work_order": repo.sha256_hex(wo_bytes) if wo_bytes else None},
         "duplicate_of": s["dups"],
+        "precedents": s.get("precedents") or [],
     }
     return {"decision": decision, "result": {"case": case, "inv_no": inv_no},
             "trace": _row("decide", "rules.decide", "ok", f"Route: {decision['route']}.", t0)}
@@ -675,9 +689,13 @@ def decide_case(case_id: str, action: str, actor: str, classification: Optional[
         case["sap_submission"] = _submit_sap(case, actor)
         case["status"] = "approved"
         _log_override(case, actor, "approve", status, "approved", note)
+        if status == "exception":  # paying a held case teaches a looser precedent (shown, never applied)
+            learning.record(case, actor, case["classification"], "Authorised", note)
     elif action == "reject":
         case["status"] = "rejected"
         _log_override(case, actor, "reject", status, "rejected", note)
+        if case["classification"] == "Authorised":  # refusing what the system authorised: a stricter lesson
+            learning.record(case, actor, "Authorised", "Rejected", note)
     elif action == "override":
         if classification not in CLASSES:
             raise CaseError(400, f"classification must be one of {CLASSES}")
@@ -701,6 +719,7 @@ def decide_case(case_id: str, action: str, actor: str, classification: Optional[
             case["decision"] = {"route": "exception", "auto_submit": False,
                                 "reasons": [f"Classification overridden from {old} to {classification} by {actor}."]}
         _log_override(case, actor, "override", old, classification, note)
+        learning.record(case, actor, old, classification, note)
     else:
         raise CaseError(400, "action must be approve, reject or override")
     return repo.save_case(case)

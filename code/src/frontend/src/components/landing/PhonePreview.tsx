@@ -159,27 +159,27 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex, te
       initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-      className="glass-light relative mx-auto w-full max-w-[380px] rounded-[34px] border border-white/90 p-5 ring-1 ring-slate-900/[0.08]"
+      className="glass-light relative mx-auto w-full max-w-[380px] rounded-[34px] border border-surface p-5 ring-1 ring-line"
     >
       {/* Subtle device speaker notch */}
-      <div className="mx-auto mb-4 h-1.5 w-14 rounded-full bg-slate-900/10" />
+      <div className="mx-auto mb-4 h-1.5 w-14 rounded-full bg-line-strong" />
 
       {/* Live Case / Telemetry Header */}
-      <div className="rounded-2xl border border-slate-900/[0.08] bg-white/85 p-4 shadow-sm">
+      <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-ink-3">
               {caseLabel}
             </p>
-            <h2 className="mt-0.5 truncate text-sm font-semibold text-slate-950">{caseTitle}</h2>
+            <h2 className="mt-0.5 truncate text-sm font-semibold text-ink">{caseTitle}</h2>
           </div>
           <span
             className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ring-1 ${
               !telemetry.connected && !telemetry.loading
-                ? 'bg-rose-50 text-rose-700 ring-rose-600/20'
+                ? 'bg-danger-soft text-danger ring-danger/20'
                 : isHeld
-                ? 'bg-amber-50 text-amber-800 ring-amber-600/20'
-                : 'bg-emerald-50 text-emerald-800 ring-emerald-600/20'
+                ? 'bg-warn-soft text-warn ring-warn/20'
+                : 'bg-ok-soft text-ok ring-ok/20'
             }`}
           >
             {telemetry.loading ? (
@@ -193,24 +193,24 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex, te
           </span>
         </div>
 
-        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-slate-900/[0.06] pt-3 text-left">
+        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-3 text-left">
           {c ? (
             <>
               <div>
-                <span className="block text-[10px] text-slate-400">Billed</span>
-                <span className="font-mono text-xs font-semibold text-slate-900">
+                <span className="block text-[10px] text-ink-3">Billed</span>
+                <span className="font-mono text-xs font-semibold text-ink">
                   {formatMoney(c.invoice?.fields?.total?.value)}
                 </span>
               </div>
               <div>
-                <span className="block text-[10px] text-slate-400">Confidence</span>
-                <span className="font-mono text-xs font-semibold text-slate-900">
+                <span className="block text-[10px] text-ink-3">Confidence</span>
+                <span className="font-mono text-xs font-semibold text-ink">
                   {Math.round((c.confidence || 0) * 100)}%
                 </span>
               </div>
               <div>
-                <span className="block text-[10px] text-slate-400">Checks</span>
-                <span className="font-mono text-xs font-semibold text-sky-700">
+                <span className="block text-[10px] text-ink-3">Checks</span>
+                <span className="font-mono text-xs font-semibold text-accent">
                   {passedChecks}/{checks.length}
                 </span>
               </div>
@@ -218,20 +218,20 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex, te
           ) : (
             <>
               <div>
-                <span className="block text-[10px] text-slate-400">Cases</span>
-                <span className="font-mono text-xs font-semibold text-slate-900">
+                <span className="block text-[10px] text-ink-3">Cases</span>
+                <span className="font-mono text-xs font-semibold text-ink">
                   {telemetry.connected ? telemetry.totalCases : '—'}
                 </span>
               </div>
               <div>
-                <span className="block text-[10px] text-slate-400">Samples</span>
-                <span className="font-mono text-xs font-semibold text-slate-900">
+                <span className="block text-[10px] text-ink-3">Samples</span>
+                <span className="font-mono text-xs font-semibold text-ink">
                   {telemetry.connected ? telemetry.samplesCount : '—'}
                 </span>
               </div>
               <div>
-                <span className="block text-[10px] text-slate-400">AI</span>
-                <span className="block truncate font-mono text-xs font-semibold text-sky-700">
+                <span className="block text-[10px] text-ink-3">AI</span>
+                <span className="block truncate font-mono text-xs font-semibold text-accent">
                   {telemetry.connected ? telemetry.aiProvider : 'offline'}
                 </span>
               </div>
@@ -252,24 +252,24 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex, te
               onClick={() => setSelectedStage(stage.id)}
               className={`w-full rounded-2xl border p-3 text-left transition-all ${
                 isActive
-                  ? 'border-sky-600/30 bg-white shadow-[0_8px_20px_-12px_rgba(14,116,144,0.35)]'
-                  : 'border-slate-900/[0.06] bg-white/55 hover:bg-white/80'
+                  ? 'border-accent/30 bg-surface shadow-card'
+                  : 'border-line bg-surface/65 hover:bg-surface'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span
                     className={`flex h-6 w-6 items-center justify-center rounded-lg ${
-                      isActive ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600'
+                      isActive ? 'bg-navy-900 text-white' : 'bg-subtle text-ink-2'
                     }`}
                   >
                     <Icon className="h-3.5 w-3.5" />
                   </span>
-                  <span className="text-xs font-semibold text-slate-900">
+                  <span className="text-xs font-semibold text-ink">
                     {stage.id + 1}. {stage.label}
                   </span>
                 </div>
-                <span className="text-[10px] font-medium text-slate-500">{stage.badge}</span>
+                <span className="text-[10px] font-medium text-ink-3">{stage.badge}</span>
               </div>
 
               {isActive && (
@@ -277,17 +277,17 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex, te
                   initial={prefersReducedMotion ? false : { opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.2 }}
-                  className="mt-2.5 border-t border-slate-900/[0.06] pt-2"
+                  className="mt-2.5 border-t border-line pt-2"
                 >
-                  <p className="line-clamp-3 text-[11px] leading-relaxed text-slate-600">
+                  <p className="line-clamp-3 text-[11px] leading-relaxed text-ink-2">
                     {stage.summary}
                   </p>
                   <div className="mt-2 flex items-center justify-between text-[10px] font-medium">
-                    <span className="inline-flex items-center gap-1 text-emerald-700">
+                    <span className="inline-flex items-center gap-1 text-ok">
                       <CheckCircle2 className="h-3 w-3" />
                       {stage.status}
                     </span>
-                    <span className="font-mono text-slate-400">{shaPrefix}</span>
+                    <span className="font-mono text-ink-3">{shaPrefix}</span>
                   </div>
                 </motion.div>
               )}
@@ -297,12 +297,12 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex, te
       </div>
 
       {/* Bottom Live Status Bar */}
-      <div className="mt-3.5 flex items-center justify-between rounded-2xl border border-slate-900/[0.07] bg-slate-900 px-3.5 py-2.5 text-[11px] text-white">
+      <div className="mt-3.5 flex items-center justify-between rounded-2xl border border-navy-800 bg-navy-900 px-3.5 py-2.5 text-[11px] text-white">
         <span className="inline-flex items-center gap-1.5 font-medium">
-          <Lock className="h-3 w-3 text-sky-300" />
+          <Lock className="h-3 w-3 text-navy-200" />
           {currentStage.label}
         </span>
-        <span className="font-mono text-[10px] text-slate-300">
+        <span className="font-mono text-[10px] text-navy-200">
           {telemetry.connected ? `${telemetry.aiProvider} · live` : 'offline'}
         </span>
       </div>

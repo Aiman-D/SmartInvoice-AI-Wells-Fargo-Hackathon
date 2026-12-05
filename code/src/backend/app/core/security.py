@@ -71,11 +71,27 @@ def decode_access_token(token: str) -> Dict[str, Any]:
 
 
 async def get_current_user(authorization: str = Header(default="")) -> Dict[str, Any]:
-    """FastAPI dependency: add `user = Depends(get_current_user)` to require a valid JWT."""
+    """FastAPI dependency: add `user = Depends(get_current_user)` to require a valid JWT and resolve live DB role."""
     if not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Missing Bearer token")
     token = authorization.split(" ", 1)[1].strip()
-    return decode_access_token(token)
+    payload = decode_access_token(token)
+    email = str(payload.get("sub") or "").strip().lower()
+    if email:
+        from app.services.db import db_session
+
+        with db_session() as conn:
+            row = conn.execute(
+                "SELECT role, name, org, status FROM users WHERE email = ?",
+                (email,),
+            ).fetchone()
+        if row:
+            if row["status"] != "active":
+                raise HTTPException(status_code=403, detail="User account is inactive")
+            payload["role"] = row["role"]
+            payload["name"] = row["name"]
+            payload["org"] = row["org"]
+    return payload
 
 
 async def get_optional_user(authorization: str = Header(default="")) -> Optional[Dict[str, Any]]:

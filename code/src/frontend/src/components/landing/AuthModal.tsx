@@ -4,7 +4,6 @@ import { X, ShieldCheck, User, Building2, Shield, Eye, EyeOff, ArrowRight, LogOu
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
-import { rememberRoleRequest } from '../../lib/roleRequest';
 import type { AuthMode } from './Navbar';
 
 interface AuthModalProps {
@@ -22,9 +21,9 @@ const ROLE_ICONS: Record<RoleKey, React.ComponentType<{ className?: string }>> =
 };
 
 const ROLE_ICON_TONE: Record<RoleKey, string> = {
-  user: 'text-sky-700',
-  company: 'text-emerald-700',
-  admin: 'text-rose-700',
+  user: 'text-accent',
+  company: 'text-secondary',
+  admin: 'text-danger',
 };
 
 export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose }) => {
@@ -36,7 +35,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
 
   const [mode, setMode] = useState<'login' | 'register'>(() => normalizeMode(initialMode));
   const [selectedRole, setSelectedRole] = useState<RoleKey>('user');
-  const [inviteCode, setInviteCode] = useState('');
   const [name, setName] = useState('');
   const [org, setOrg] = useState('');
   const [email, setEmail] = useState('');
@@ -51,7 +49,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
       setMode(normalizeMode(initialMode));
       setPassword('');
       setConfirmPassword('');
-      setInviteCode('');
       setError('');
     }
   }, [open, initialMode]);
@@ -69,7 +66,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
     setMode(nextMode);
     setPassword('');
     setConfirmPassword('');
-    setInviteCode('');
     setError('');
   };
 
@@ -109,23 +105,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               password,
               org: org.trim(),
               role: selectedRole,
-              invite_code: inviteCode.trim(),
               mockMode,
             });
       setUser(res.user);
       setPassword('');
       setConfirmPassword('');
-      setInviteCode('');
 
       const roleKey = res.user?.role as RoleKey;
       const roleLabel = ROLES[roleKey]?.label || res.user?.role;
-      if (mode === 'register' && res.user?.requested_role) {
-        rememberRoleRequest(res.user.email, res.user.requested_role);
-        const reqLabel = ROLES[res.user.requested_role as RoleKey]?.label || res.user.requested_role;
-        addToast(`Account created as ${roleLabel}. ${reqLabel} access requested — pending Admin approval.`, 'info');
-      } else {
-        addToast(`Signed in as ${res.user.name} (${roleLabel})`, 'success');
-      }
+      addToast(`Signed in as ${res.user.name} (${roleLabel})`, 'success');
 
       onClose();
       enterWorkspace();
@@ -152,7 +140,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
             animate={{ opacity: 1 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-slate-950/30 backdrop-blur-sm"
+            className="fixed inset-0 bg-navy-950/35 backdrop-blur-sm"
           />
 
           <motion.div
@@ -160,19 +148,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.97, y: 10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className={`glass-light relative z-10 my-auto w-full rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.08] ${
+            className={`glass-light relative z-10 my-auto w-full rounded-3xl border border-surface p-6 ring-1 ring-line-strong ${
               mode === 'register' ? 'max-w-lg' : 'max-w-md'
             }`}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-ink-3">
                   SmartInvoice AI
                 </p>
-                <h2 id="landing-auth-title" className="font-editorial mt-1 text-2xl text-slate-950">
+                <h2 id="landing-auth-title" className="font-editorial mt-1 text-2xl text-ink">
                   {mode === 'login' ? 'Sign in' : 'Create an account'}
                 </h2>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-ink-3">
                   {mode === 'login'
                     ? 'Your role comes from your account, not from a choice here. To pick a role, use Create account.'
                     : 'Choose your RBAC role and register with your work email.'}
@@ -182,19 +170,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                 type="button"
                 onClick={onClose}
                 aria-label="Close modal"
-                className="rounded-full p-1.5 text-slate-400 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-700"
+                className="rounded-full p-1.5 text-ink-3 transition-colors hover:bg-subtle hover:text-ink"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {user && (
-              <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-sky-700/20 bg-sky-50/80 px-3.5 py-2.5">
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-accent/20 bg-accent-soft px-3.5 py-2.5">
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-slate-900">
+                  <p className="truncate text-xs font-semibold text-ink">
                     Signed in as {user.name}
                   </p>
-                  <p className="truncate text-[11px] text-slate-600">
+                  <p className="truncate text-[11px] text-ink-2">
                     {user.email} · {roleConfig.label}
                   </p>
                 </div>
@@ -204,7 +192,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                     onClick={() => logout()}
                     title="Sign out"
                     aria-label="Sign out"
-                    className="rounded-full p-1.5 text-slate-500 transition-colors hover:bg-white hover:text-slate-900"
+                    className="rounded-full p-1.5 text-ink-2 transition-colors hover:bg-surface hover:text-ink"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                   </button>
@@ -214,7 +202,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       onClose();
                       enterWorkspace();
                     }}
-                    className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-slate-800"
+                    className="inline-flex items-center gap-1 rounded-full bg-navy-900 px-3 py-1.5 text-[11px] font-medium text-white hover:bg-navy-800"
                   >
                     <span>Continue</span>
                     <ArrowRight className="h-3 w-3" />
@@ -224,14 +212,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
             )}
 
             {/* Mode Switcher */}
-            <div className="mt-5 grid grid-cols-2 gap-1 rounded-full border border-slate-900/10 bg-white/70 p-1">
+            <div className="mt-5 grid grid-cols-2 gap-1 rounded-full border border-line bg-subtle/80 p-1">
               <button
                 type="button"
                 onClick={() => switchMode('login')}
                 className={`rounded-full py-1.5 text-xs font-medium transition-all ${
                   mode === 'login'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-950'
+                    ? 'bg-navy-900 text-white shadow-xs'
+                    : 'text-ink-2 hover:text-ink'
                 }`}
               >
                 Sign in
@@ -241,8 +229,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                 onClick={() => switchMode('register')}
                 className={`rounded-full py-1.5 text-xs font-medium transition-all ${
                   mode === 'register'
-                    ? 'bg-slate-900 text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-950'
+                    ? 'bg-navy-900 text-white shadow-xs'
+                    : 'text-ink-2 hover:text-ink'
                 }`}
               >
                 Create account
@@ -255,8 +243,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                   {/* RBAC Role Selector (Sign Up only) */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
-                      <span className="text-xs font-medium text-slate-700">Role (RBAC)</span>
-                      <span className="text-[11px] text-slate-400">{selectedMeta.portalTitle}</span>
+                      <span className="text-xs font-medium text-ink-2">Role (RBAC)</span>
+                      <span className="text-[11px] text-ink-3">{selectedMeta.portalTitle}</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       {(ROLE_ORDER as RoleKey[]).map((rk) => {
@@ -268,51 +256,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                             key={rk}
                             type="button"
                             disabled={loading}
-                            onClick={() => {
-                              setSelectedRole(rk);
-                              if (rk === 'user') setInviteCode('');
-                            }}
+                            onClick={() => setSelectedRole(rk)}
                             className={`flex flex-col items-start gap-1 rounded-2xl border p-2.5 text-left transition-all ${
                               active
-                                ? 'border-sky-600/40 bg-white shadow-sm ring-1 ring-sky-600/20'
-                                : 'border-slate-900/10 bg-white/65 hover:bg-white'
+                                ? 'border-accent/40 bg-surface shadow-xs ring-1 ring-accent/20'
+                                : 'border-line bg-surface/75 hover:bg-surface'
                             }`}
                           >
                             <Icon className={`h-3.5 w-3.5 ${ROLE_ICON_TONE[rk]}`} />
-                            <span className="text-xs font-semibold text-slate-900">{cfg.label}</span>
-                            <span className="line-clamp-2 text-[10px] leading-snug text-slate-500">
+                            <span className="text-xs font-semibold text-ink">{cfg.label}</span>
+                            <span className="line-clamp-2 text-[10px] leading-snug text-ink-3">
                               {cfg.portalTitle}
                             </span>
                           </button>
                         );
                       })}
                     </div>
-                    <p className="mt-2 rounded-xl border border-slate-900/[0.06] bg-white/60 px-3 py-1.5 text-[11px] text-slate-600">
-                      {selectedRole === 'user'
-                        ? selectedMeta.subtitle
-                        : `With a valid invite code you get ${selectedMeta.label} right away. Without one, you start as AP Processor and an Auditor / Admin must approve ${selectedMeta.label} access.`}
+                    <p className="mt-2 rounded-xl border border-line bg-subtle/80 px-3 py-1.5 text-[11px] text-ink-2">
+                      {selectedMeta.subtitle}
                     </p>
                   </div>
 
-                  {selectedRole !== 'user' && (
-                    <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-invite">
-                        Role invite code <span className="font-normal text-slate-400">(optional — leave blank to request approval)</span>
-                      </label>
-                      <input
-                        id="auth-invite"
-                        type="password"
-                        value={inviteCode}
-                        onChange={(e) => setInviteCode(e.target.value)}
-                        placeholder={`Enter ${selectedMeta.label} invite code if provided`}
-                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
-                      />
-                    </div>
-                  )}
-
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-name">
+                      <label className="mb-1 block text-xs font-medium text-ink-2" htmlFor="auth-name">
                         Full name
                       </label>
                       <input
@@ -325,12 +292,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="Full name"
-                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                        className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-org">
-                        Department <span className="font-normal text-slate-400">(optional)</span>
+                      <label className="mb-1 block text-xs font-medium text-ink-2" htmlFor="auth-org">
+                        Department <span className="font-normal text-ink-3">(optional)</span>
                       </label>
                       <input
                         id="auth-org"
@@ -340,7 +307,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                         value={org}
                         onChange={(e) => setOrg(e.target.value)}
                         placeholder="Accounts Payable"
-                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                        className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                       />
                     </div>
                   </div>
@@ -348,7 +315,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-email">
+                <label className="mb-1 block text-xs font-medium text-ink-2" htmlFor="auth-email">
                   Work email
                 </label>
                 <input
@@ -359,13 +326,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="name@company.com"
-                  className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                  className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                 />
               </div>
 
               <div className={mode === 'register' ? 'grid gap-3 sm:grid-cols-2' : ''}>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-password">
+                  <label className="mb-1 block text-xs font-medium text-ink-2" htmlFor="auth-password">
                     Password
                   </label>
                   <div className="relative">
@@ -378,13 +345,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={mode === 'register' ? 'Min 4 characters' : 'Enter password'}
-                      className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 pr-10 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 pr-10 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-700"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-ink-3 hover:text-ink"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -393,7 +360,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
 
                 {mode === 'register' && (
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-confirm">
+                    <label className="mb-1 block text-xs font-medium text-ink-2" htmlFor="auth-confirm">
                       Confirm password
                     </label>
                     <input
@@ -405,7 +372,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
                       placeholder="Re-enter password"
-                      className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      className="w-full rounded-xl border border-line-strong bg-surface px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                     />
                   </div>
                 )}
@@ -414,7 +381,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               {error && (
                 <p
                   role="alert"
-                  className="rounded-xl border border-rose-600/25 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                  className="rounded-xl border border-danger/25 bg-danger-soft px-3 py-2 text-xs text-danger"
                 >
                   {error}
                 </p>
@@ -423,7 +390,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               <button
                 type="submit"
                 disabled={loading}
-                className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-50"
+                className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-full bg-navy-900 px-5 py-2.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-navy-800 disabled:opacity-50"
               >
                 <ShieldCheck className="h-4 w-4" />
                 <span>
@@ -433,17 +400,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       : 'Creating account...'
                     : mode === 'login'
                     ? 'Sign in'
-                    : selectedRole === 'user' || inviteCode.trim()
-                    ? `Create ${selectedMeta.label} account`
-                    : `Register & request ${selectedMeta.label}`}
+                    : `Create ${selectedMeta.label} account`}
                 </span>
               </button>
             </form>
 
             {mode === 'login' && (
-              <div className="mt-4 rounded-2xl border border-slate-900/[0.06] bg-white/60 px-3.5 py-2.5">
-                <p className="text-[11px] font-medium text-slate-700">Demo accounts</p>
-                <ul className="mt-1 space-y-0.5 text-[11px] text-slate-600">
+              <div className="mt-4 rounded-2xl border border-line bg-subtle/75 px-3.5 py-2.5">
+                <p className="text-[11px] font-medium text-ink-2">Demo accounts</p>
+                <ul className="mt-1 space-y-0.5 text-[11px] text-ink-2">
                   {(ROLE_ORDER as RoleKey[]).map((rk) => (
                     <li key={rk} className="flex justify-between gap-3">
                       <span className="font-mono">{rk}@demo.dev</span>

@@ -17,6 +17,7 @@ export const GRAPH = [
 const NODE_OF = {
   extract_work_order: 'work_order', lookup_work_order: 'work_order',
   lookup_supplier: 'master_data', find_contract: 'master_data', approval_for: 'master_data', accounting_for: 'master_data',
+  approver_precedent: 'classify',
 };
 const WORSE = { ok: 0, review: 1, disagreement: 1, error: 2 };
 
