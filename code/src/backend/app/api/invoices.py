@@ -126,7 +126,8 @@ def reset_cases(user=Depends(require_roles_if_rbac("admin"))):
 def pipeline_graph():
     """The agent pipeline as a LangGraph graph (Mermaid), drawn from the compiled graph the agent runs."""
     return {"mermaid": agent.pipeline_mermaid(), "parallel": ["match_lines", "analyse_notes", "screen_text"],
-            "conditional": {"extract_invoice": ["vision_assist", "work_order"]}}
+            "conditional": {"extract_invoice": ["vision_assist", "work_order"],
+                            "analyse_notes": ["reconcile_notes", "notes_ready"]}}
 
 
 @router.get("/guardrails")
