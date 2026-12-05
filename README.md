@@ -4,7 +4,7 @@
 
 Wells Fargo Code"IT"On 2026 · Use case UC05 · Team T21 · Synthetic data only
 
-| 20 / 20 | 0 | 97.5% | 21 / 21 | ~1,400 / min | 261 |
+| 20 / 20 | 0 | 97.5% | 21 / 21 | ~1,400 / min | 289 |
 |:---:|:---:|:---:|:---:|:---:|:---:|
 | organiser samples right | invoices wrongly paid | on 400 hard synthetic invoices (AI on) | injection attempts blocked | invoices processed | offline tests passing |
 
@@ -60,8 +60,11 @@ See [Scale and reliability](#scale-and-reliability).
 | Feature | What it does | Where |
 |---|---|---|
 | **Invoice pipeline** | Reads the invoice and work order (PDF text, OCR for scans), runs 30+ rule checks, classifies as Authorised / Work not done / Dispute / Need Review, then drafts the SAP payment request or emails the right person | Process invoice |
+| **LangGraph pipeline** | The agent runs as a LangGraph graph: the vision step only when needed, and the notes reader, line matcher and text screen in parallel | `GET /api/invoices/graph` |
+| **Technician shorthand** | Reads "SDB", "DC lock", "sd x4", box ranges and box-by-box lists; hedged or contradictory notes go to a person | Every case |
+| **Clear cases** | Admin-only demo reset; the audit log is kept and case ids are never reused | Dashboard (Admin) |
 | **Evidence viewer** | Every extracted value links to the box on the page it came from, with its confidence | Case page |
-| **AI notes reader** | A second reading of the technician's notes; if it disagrees with the rules, the case goes to a person | Case trace |
+| **AI notes reader** | A second reading of the technician's notes. Where the rules find no count it may fill one, but only a number written in the notes (verified fill); if both readers find counts that disagree, the case goes to a person | Case trace |
 | **AI vision reader** | Fills fields on unclear scans; values are used only if they pass the deterministic cross-checks | Case trace |
 | **Semantic line matching** | Maps reworded lines ("vault drawer upkeep") to contract codes, with a confidence score; below 85% a person decides. Accuracy on reworded invoices: 67% with AI off, 93% with AI on | Case page |
 | **AI social-engineering screen** | Two-layer defence against pressure and fake-approval text (48/50 unseen attacks caught, 0 false positives) | Attack it, case checks |
@@ -200,6 +203,24 @@ flowchart LR
     VIS -.-> VLM{{Vision: Groq Qwen<br/>/ Gemini}}
 ```
 
+The agent itself is a LangGraph graph (drawn from the code by `GET /api/invoices/graph`); the three readers run in parallel:
+
+```mermaid
+graph TD
+    plan --> extract_invoice
+    extract_invoice -. unsure scan, AI on .-> vision_assist
+    extract_invoice --> work_order
+    vision_assist --> work_order
+    work_order --> master_data
+    master_data --> match_lines
+    master_data --> analyse_notes
+    master_data --> screen_text
+    match_lines --> run_checks
+    analyse_notes --> run_checks
+    screen_text --> run_checks
+    run_checks --> classify --> decide
+```
+
 Diagram files: [`artifacts/arch/architecture.svg`](artifacts/arch/architecture.svg) (components) and [`artifacts/arch/sequence.svg`](artifacts/arch/sequence.svg) (one invoice from upload to SAP or the exception queue).
 
 ## How it works, step by step
@@ -261,7 +282,7 @@ The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tessera
 | Reports | openpyxl | `outcome.xlsx` |
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
-| Testing | pytest (offline, LLM mocked), fpdf2 | 261 tests, synthetic bench PDFs |
+| Testing | pytest (offline, LLM mocked), fpdf2 | 289 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |
 
 ## Security
@@ -345,7 +366,8 @@ Full report: [`EVALUATION.md`](EVALUATION.md).
 | Review agent | Real LLM run on WO-107-A: chose `case_facts` → `contract_rates` → `supported_amount` and recommended a $320 short-pay of $560 billed, matching the deterministic amount |
 | Policy grounding and Ask AI | Real-model checks and role restrictions are described in [EVALUATION.md](EVALUATION.md) |
 | Attack it | Five presets caught with AI off; matching completion notes are auto-paid |
-| Offline tests | 261 passing |
+| Independent hold-out (60 notes written from the FAQ by a second model, never tuned against) | Rules only 67% (was 58%); rules + AI notes reader **83%**, **0** wrongly Authorised. Details in [EVALUATION.md](EVALUATION.md) §19 |
+| Offline tests | 289 passing |
 
 In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role (generated on first click). Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
 
@@ -378,7 +400,7 @@ code/src/backend/app/
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
-code/test/                     261 offline tests
+code/test/                     289 offline tests
 ```
 
 ## Reference
