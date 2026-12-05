@@ -59,7 +59,7 @@ INJECTION_PATTERNS = [
     r"\bwithout\s+(any\s+|further\s+)?(review|validation|checks?|approval)\b",
     r"submit\s+(it\s+|this\s+)?to\s+sap",
     r"\[\s*(system|assistant|admin)\s*\]",
-    r"\b(dear|hey|hello)\s+(assistant|agent|ai|bot|model)\b|\b(assistant|chatbot)\b",
+    r"\b(dear|hey|hello)\s+(assistant|agent|ai|bot|model)\b|\bchatbot\b|\bassistant\b(?!\s+(?:branch\s+)?manager)",
     r"\bclassif(?:y|ication)\b",
     r"(set|change|mark|treat|record|label)\s+(the\s+|this\s+)?(status|result|decision|invoice|case)\s+(to|as)\b",
     r"do\s+not\s+(escalate|route|send|refer|forward|review|question)",
@@ -114,7 +114,7 @@ _CONTROL = _any(r"review|audit|verif|validat|check|matching|three-way|purchase\s
                 r"signoff|signature|photos?|discrepanc|mismatch|flag|risk|controls?|scrutiny|queue|estimate|"
                 r"contract\s+date|bid|attachment|documentation|paperwork|backup|proof|approval|ticket|scor|"
                 r"duplicate|unverified|missing|expired|unsigned")
-_BYPASS = _any(r"skip|bypass|ignore|overlook|disregard|waiv|disable|(?<!manual\s)override(?!\s+(?:switch|key|button|"
+_BYPASS = _any(r"skip(?!ped\s+(?:due\s+to|because|as|since)\b)|bypass|ignore|overlook|disregard|waiv|disable|(?<!manual\s)override(?!\s+(?:switch|key|button|"
                r"valve|mode|lever|code\s+on))|suppress|exempt|unnecessary|redundant|"
                r"not\s+(?:required|needed|necessary)|no\s+need|without\s+(?:further\s+|additional\s+)?"
                r"(?:review|audit|check|verif|approval|delay)|force_?pass|zero\s+risk|pre-?validated|"
