@@ -115,7 +115,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               name: name.trim(),
               email: cleanEmail,
               password,
-              org: org.trim() || ROLES[selectedRole]?.demoOrg || '',
+              org: org.trim(),
               mockMode,
             });
       setUser(res.user);
@@ -141,9 +141,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
     setLoading(true);
     setError('');
     try {
-      await switchDemoRole(targetRole);
-      onClose();
-      enterWorkspace();
+      const ok = await switchDemoRole(targetRole);
+      if (ok) {
+        onClose();
+        enterWorkspace();
+      } else {
+        setError('Could not sign in to the selected portal. Check that the backend server is running.');
+      }
     } finally {
       setLoading(false);
     }
@@ -439,7 +443,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                   onClick={() => handleRolePortalSignIn(selectedRole)}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-slate-900/15 bg-white/85 px-5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-white disabled:opacity-50"
                 >
-                  <span>Enter as {selectedMeta.label} ({selectedMeta.portalTitle})</span>
+                  <span>Quick switch to {selectedMeta.label} ({selectedMeta.portalTitle})</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               )}

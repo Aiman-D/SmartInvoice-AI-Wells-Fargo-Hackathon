@@ -192,12 +192,7 @@ export const api = {
 
   async getUsers({ mockMode = false } = {}) {
     if (mockMode) return localMockUsers;
-    try {
-      return await request('/api/auth/users');
-    } catch (e) {
-      if (!isNetworkError(e)) throw e;
-      return localMockUsers;
-    }
+    return request('/api/auth/users');
   },
 
   async updateUserRole(email, role, { mockMode = false } = {}) {
