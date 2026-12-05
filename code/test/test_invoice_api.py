@@ -391,3 +391,39 @@ def test_email_defaults_to_demo_mailbox(monkeypatch):
     assert notifications.effective_provider() == "mock"
     monkeypatch.setattr(notifications.settings, "EMAIL_PROVIDER", "unconfigured")
     assert notifications.effective_provider() == "unconfigured"
+
+
+def test_auto_pay_policy_admin_only_and_validated(client):
+    company, admin = _headers(client, "company"), _headers(client, "admin")
+    assert client.get("/api/ops/policy").json() == {"threshold": 0.85, "auto_limit": 1000.0}
+    assert client.put("/api/ops/policy", headers=company, json={"threshold": 0.9, "auto_limit": 500}).status_code == 403
+    assert client.put("/api/ops/policy", headers=admin, json={"threshold": 0.3, "auto_limit": 500}).status_code == 400
+    assert client.put("/api/ops/policy", headers=admin, json={"threshold": 0.9, "auto_limit": 9000}).status_code == 400
+    assert client.put("/api/ops/policy", headers=admin, json={"threshold": 0.9, "auto_limit": 500}).json() == \
+        {"threshold": 0.9, "auto_limit": 500.0}
+    assert client.get("/api/ops/policy").json() == {"threshold": 0.9, "auto_limit": 500.0}
+    audit = client.get("/api/invoices/audit", headers=admin).json()
+    assert any(a["event"] == "policy_changed" for a in (audit.get("entries", audit) if isinstance(audit, dict) else audit))
+
+
+def test_auto_pay_policy_changes_routing():
+    from app.invoice import rules
+    auth = {"classification": "Authorised", "confidence": 0.9}
+    checks = [{"name": "x", "status": "PASS", "reason": ""}]
+    from unittest import mock
+    with mock.patch("app.invoice.autopay.current", return_value={"threshold": 0.85, "auto_limit": 1000.0}):
+        assert rules.decide(auth, checks, 800)["route"] == "straight_through"
+    with mock.patch("app.invoice.autopay.current", return_value={"threshold": 0.85, "auto_limit": 500.0}):
+        d = rules.decide(auth, checks, 800)
+        assert d["route"] == "human_review" and "$500.00 auto-pay limit" in d["reasons"][0]
+    with mock.patch("app.invoice.autopay.current", return_value={"threshold": 0.95, "auto_limit": 1000.0}):
+        assert rules.decide(auth, checks, 800)["route"] == "human_review"
+
+
+@needs_zip
+def test_lower_auto_pay_limit_holds_a_clean_invoice(client):
+    admin = _headers(client, "admin")
+    assert client.put("/api/ops/policy", headers=admin, json={"threshold": 0.85, "auto_limit": 0}).status_code == 200
+    case = _process(client, "WO-105-A")  # straight through under the default $1,000 limit
+    assert case["classification"] == "Authorised" and case["status"] == "pending_approval"
+    assert any("auto-pay limit" in r for r in case["decision"]["reasons"])

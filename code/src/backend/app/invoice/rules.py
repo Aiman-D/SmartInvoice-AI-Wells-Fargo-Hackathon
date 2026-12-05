@@ -17,8 +17,8 @@ Classification confidence starts at the lowest mandatory-field confidence, minus
 check and 0.15 when the notes are ambiguous or contradictory.
 
 ROUTING (decide)
-  * straight_through: Authorised AND every check PASS AND confidence >= 0.85 AND amount is in the
-    auto-eligible approval tier (<= $1,000). Bank-detail change, duplicate or near-duplicate invoice,
+  * straight_through: Authorised AND every check PASS AND confidence >= the auto-pay threshold AND amount
+    <= the auto-pay limit (defaults 0.85 and $1,000; an admin sets them on the Automation dial, see autopay.py). Bank-detail change, duplicate or near-duplicate invoice,
     repeated WO billing and tax problems are checks, so any of them blocks straight-through.
   * human_review: Authorised but anything above is not met (SAP request is prepared, not submitted).
   * exception: Work not done, Dispute or Need Review (exception email + review queue).
@@ -29,6 +29,7 @@ import difflib
 import re
 from typing import Any, Optional
 
+from . import autopay
 from . import reference as ref
 
 RULE_VERSION = "UC05-RULES-1.0"
@@ -323,10 +324,11 @@ def run_checks(wo: dict, inv: dict, notes: dict, ctx: Optional[dict] = None) -> 
                    "REVIEW" if bad_scan else "PASS", reason, [], "critical"))
     all_conf = conf_i + conf_w
     low = min(all_conf) if all_conf else 0.0
+    gate = autopay.threshold()
     out.append(chk("completeness.confidence", "Extraction confidence", "completeness",
-                   "PASS" if all_conf and low >= ref.CONFIDENCE_THRESHOLD else "REVIEW",
+                   "PASS" if all_conf and low >= gate else "REVIEW",
                    f"Lowest mandatory-field confidence is {low:.0%} "
-                   f"(threshold {ref.CONFIDENCE_THRESHOLD:.0%}).", []))
+                   f"(threshold {gate:.0%}).", []))
 
     # --- work order
     if not have_wo:
@@ -533,7 +535,7 @@ def run_checks(wo: dict, inv: dict, notes: dict, ctx: Optional[dict] = None) -> 
                    (f"Invoice total {money(total)} exceeds the contract maximum per invoice "
                     f"{money(contract['max_per_invoice'])}; oversized payment." if over_max else
                     f"Amount {money(total)} falls in the {tier['role']} tier"
-                    + ("; auto-eligible." if tier["auto_eligible"] else "; human approval required.")),
+                    + ("; auto-eligible." if total <= autopay.auto_limit() else "; human approval required.")),
                    [ev("invoice", "total", inv.get("total"))], "critical"))
 
     # --- duplicates
@@ -652,15 +654,17 @@ def decide(classification_result: dict, checks: list, amount: Any) -> dict:
     for c in checks:
         if c["status"] != "PASS":
             reasons.append(f"{c['name']}: {c['reason']}")
-    if classification_result.get("confidence", 0) < ref.CONFIDENCE_THRESHOLD:
+    pol = autopay.current()  # set by an admin on the Automation dial; defaults 85% and $1,000
+    if classification_result.get("confidence", 0) < pol["threshold"]:
         reasons.append(f"Confidence {classification_result.get('confidence', 0):.0%} is below the "
-                       f"{ref.CONFIDENCE_THRESHOLD:.0%} threshold.")
+                       f"{pol['threshold']:.0%} threshold.")
     tier = ref.approval_for(num(amount))
-    if not tier["auto_eligible"]:
-        reasons.append(f"Amount {money(num(amount))} needs human approval by {tier['role']}.")
+    if num(amount) > pol["auto_limit"]:
+        reasons.append(f"Amount {money(num(amount))} is over the {money(pol['auto_limit'])} auto-pay limit; "
+                       f"needs human approval by {tier['role']}.")
     if reasons:
         return {"route": "human_review", "auto_submit": False, "reasons": reasons}
     return {"route": "straight_through", "auto_submit": True,
             "reasons": [f"Authorised, all {len(checks)} checks passed, confidence "
-                        f"{classification_result['confidence']:.0%}, amount {money(num(amount))} within "
-                        f"{tier['role']} auto-approval limit."]}
+                        f"{classification_result['confidence']:.0%}, amount {money(num(amount))} within the "
+                        f"{money(pol['auto_limit'])} auto-pay limit."]}
