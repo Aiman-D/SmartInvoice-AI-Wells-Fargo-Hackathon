@@ -1,101 +1,62 @@
-# UI Style Guide — "Midnight ledger"
+# UI Style Guide — "Enterprise light"
 
-SmartInvoice AI is **light-first**: a warm ivory canvas, white work surfaces, deep navy type, one confident
-sapphire blue for actions, teal for supporting data, and colour reserved for meaning (status and outcomes).
-The midnight navy sidebar is the frame. Inside pages, dark surfaces are used only where they earn their place —
-one compact intelligence panel or a small selected element — never for whole dashboards or heroes.
-Create hierarchy with editorial type, asymmetric layouts, fine dividers and real data visualisation rather than
-stacks of identical white cards. Gradients and motion signal quality, never decoration.
+The UI should look like a calm, trustworthy internal banking operations tool — not an AI template.
+**Reference implementation:** `src/pages/CompanyPortalPage.jsx`. Match it.
 
-Tokens live in `tailwind.config.js`. **Use semantic token classes, never raw palette colours**
-(`slate-*`, `indigo-*`, `sky-*`, hex values) in workspace pages.
-
-## 1. Colour
+## Tokens (defined in `tailwind.config.js` — use these, not raw palette colours)
 
 | Purpose | Class |
 |---|---|
-| Page background (warm ivory `#FAF8F4`) | `bg-canvas` |
-| Document viewer canvas | `bg-paper` |
-| Card / panel / table / popover | `bg-surface` |
-| Table header, hover row, inset area | `bg-subtle` |
-| Borders and dividers (warm grey `#E7E2D9`) | `border-line`, `divide-line`; inputs / stronger: `border-line-strong` |
+| Page background | `bg-canvas` |
+| Card / panel / table background | `bg-surface` |
+| Table header, hover row, inset area, code block | `bg-subtle` |
+| Borders and dividers | `border-line` (inputs / stronger: `border-line-strong`), `divide-line` |
 | Headings, primary text | `text-ink` |
 | Body / secondary text | `text-ink-2` |
 | Labels, meta, timestamps, placeholders | `text-ink-3` |
-| **Primary** (actions, links, active, focus) | `bg-accent` `text-accent` `hover:bg-accent-hover`; selected bg `bg-accent-soft text-accent-ink` |
-| **Secondary** (supporting highlights, data accents) | `bg-secondary`, `bg-secondary-soft text-secondary-ink` |
-| App frame (sidebar, tooltips, one compact intelligence panel per page at most) | `bg-navy-900`/`950`, `bg-navy-gradient`; text `text-navy-100…400` |
-| Generic status | `text-danger bg-danger-soft`, `text-warn bg-warn-soft`, `text-ok bg-ok-soft`, `text-info bg-info-soft` |
+| Primary action / active / link | `bg-accent` `text-accent` `hover:bg-accent-hover` |
+| Selected / active background | `bg-accent-soft text-accent-ink` |
+| Status colours | `text-danger bg-danger-soft`, `text-warn bg-warn-soft`, `text-ok bg-ok-soft`, `text-info bg-info-soft` |
+| 11px text | `text-2xs` |
+| Card shadow / popover shadow | `shadow-card` / `shadow-pop` |
 
-### Invoice classification outcomes
-Always render outcomes with `<ClassBadge value=… />` (or `<Badge variant="Authorised" dot>`). The tokens are:
+Old → new mapping: `bg-slate-950/900/800*` → `bg-canvas` / `bg-surface` / `bg-subtle`; `border-slate-*` → `border-line`;
+`text-white` (on dark) → `text-ink`; `text-slate-100/200/300` → `text-ink` or `text-ink-2`; `text-slate-400/500` → `text-ink-3`;
+`indigo-*`/`violet-*`/`sky-*` accents → `accent` tokens; `rose-*` → `danger`; `amber-*` → `warn`; `emerald-*` → `ok`.
+`text-white` is allowed **only** on `bg-accent` (or another solid status colour).
 
-| Outcome | Text / soft background / dot | Meaning |
-|---|---|---|
-| Authorised | `text-cls-authorised` / `bg-cls-authorised-soft` / `bg-cls-authorised-dot` | Cleared for payment |
-| Work not done | `text-cls-wnd` / `bg-cls-wnd-soft` / `bg-cls-wnd-dot` | Neutral slate — nothing to pay |
-| Dispute | `text-cls-dispute` / `bg-cls-dispute-soft` / `bg-cls-dispute-dot` | Billing conflicts with evidence |
-| Need Review | `text-cls-review` / `bg-cls-review-soft` / `bg-cls-review-dot` | A person must decide |
+## Building blocks (`src/components/ui/`)
+- `PageHeader` (from `Card.jsx`): **every page starts with one** — `title`, one-sentence `description`, optional `meta` (eyebrow) and `actions` (buttons).
+- `Card`: white panel with optional `title`, `subtitle`, `action`. Use `bodyClassName="p-0"` when the body is a table or list that should run edge to edge.
+- `StatCard`: `label`, `value`, `delta` (one plain line of context). Optional `tone="danger"`. No icons.
+- `Button`: variants `primary` (one per area, the main action), `secondary` (default for everything else), `ghost`, `danger`. Sizes `xs`/`sm`/`md`/`lg`. Icons inside buttons need no size classes.
+- `Badge`: **only** for status, priority, or a small categorical label. Variants map to tones automatically (`critical`, `high`, `medium`, `open`, `resolved`, …, or `danger`/`warn`/`ok`/`info`/`accent`/`neutral`). Add `dot` for priority.
+- `DataTable`, `Modal`, `EmptyState`, `ErrorBanner`, `TableSkeleton`, `FileDropzone` are already styled.
+- Forms: use the CSS classes `field` on `<input>/<textarea>/<select>` and `label` on `<label>`. Small uppercase section labels: `eyebrow`.
 
-`text-white` is allowed only on `bg-accent`, a solid status colour, `bg-brand-gradient`, or navy surfaces.
+## Layout
+- Page wrapper: `space-y-6`. Grids: `gap-4` (stat rows) or `gap-6` (panels).
+- Lists of records → a table (`thead` with `bg-subtle text-2xs font-semibold uppercase tracking-wider text-ink-3`, rows `divide-y divide-line hover:bg-subtle/60`), not stacked cards.
+- Radius: `rounded-lg` for cards/panels, `rounded-md` for controls, `rounded` for badges. No `rounded-2xl`/`rounded-3xl`, no `rounded-full` except avatars, dots and toggle switches.
+- Code / JSON / logs: `rounded-md border border-line bg-subtle font-mono text-xs text-ink-2 p-3`.
 
-## 2. Typography
-Inter for UI, JetBrains Mono for ids, hashes, amounts in code blocks. Numbers in tables and stats use `tabular`.
+## Never
+- Gradients (`bg-gradient-*`, `from-*`, `via-*`, `to-*`), glow shadows (`shadow-*-500/..`), `backdrop-blur`, radial background images.
+- `animate-bounce`, `animate-ping`, `animate-pulse` (except skeleton loaders), decorative `animate-spin` (spinners on loading buttons are fine).
+- Icon inside a coloured tile/circle as decoration. Use plain `text-ink-3` icons, 16px (`h-4 w-4`), only where they help scanning.
+- Badges as decoration or for tech jargon (`SSE`, `HITL`, `RBAC`, `WS`, `Mock: OFF`, `Live`, "AI-powered").
+- Emojis, exclamation marks, buzzwords ("elite", "supercharge", "blazing", "magic", "Inbox zero!").
+- Repeating the page title in a hero banner. No hero banners at all.
 
-| Role | Class |
-|---|---|
-| Page title | `text-title sm:text-display` (rendered by `PageHeader`) |
-| Card title | `text-sm font-semibold tracking-tight` (rendered by `Card`) |
-| Body | `text-sm text-ink-2` |
-| Table cells / dense UI | `text-xs` |
-| Meta / eyebrow | `text-2xs` / `.eyebrow` |
-| Metric value | `text-2xl font-semibold tracking-tight tabular` (rendered by `StatCard`) |
+## Copy
+- Sentence case for titles, labels and buttons ("Run agent workflow", not "Launch Agent Studio").
+- Plain, specific verbs: Analyse, Claim, Resolve, Approve, Upload, Search.
+- Explain technical features in user terms: "Human approval required" not "HITL"; "Knowledge base" not "RAG"; "Streaming" not "SSE".
 
-Weights: 400 body, 500 labels/buttons, 600 titles and values. Sentence case everywhere.
-
-## 3. Spacing, layout, radius, elevation
-- Page wrapper `space-y-6`. Grids: `gap-4` for stat rows, `gap-6` for panels. Card padding `p-5` (header `px-5 py-3.5`).
-- Content width is capped by the shell (`max-w-7xl`); do not add extra page-level max widths.
-- Radius: `rounded` (6px) badges · `rounded-md` (8px) controls · `rounded-lg` (12px) cards, tables · `rounded-2xl` modals, drawers. `rounded-full` only for avatars, dots, pills and toggles.
-- Shadows: `shadow-xs` controls · `shadow-card` resting cards · `shadow-raised` hover / lifted · `shadow-pop` menus, modals, toasts.
-- Gradients: only `bg-brand-gradient` (brand mark, AI accents), `bg-navy-gradient` (frame), `bg-avatar-gradient`. No gradient text, no glow on content cards.
-
-## 4. Components (`src/components/ui/`)
-| Component | Use |
-|---|---|
-| `PageHeader` | Every page starts with one: `title`, one-sentence `description`, optional `meta` (eyebrow), `icon`, `actions`. |
-| `Card` | Panel with optional `title`, `subtitle`, `icon`, `action`. `bodyClassName="p-0"` for edge-to-edge tables. `interactive` adds hover lift. |
-| `StatCard` | `label`, `value`, `delta`; optional `icon`, `tone` (`accent`/`ok`/`warn`/`danger`/`info`), `onClick`, `loading`. Only real data — never placeholder numbers. |
-| `Button` | `primary` (one per area), `secondary` (default), `ghost`, `danger`, `danger-solid`. Sizes `xs`–`lg`; `iconOnly`; `loading`. |
-| `Badge` | Status, priority or a small category only. Tones: `ok`/`warn`/`danger`/`info`/`accent`/`secondary`/`neutral` + classification names. `dot` for status. |
-| `SegmentedControl` | Switching filters/views inside a card: `options=[{ value, label, count? }]`. |
-| `DataTable` | Every list of records. `columns=[{ key, label, render?, align?, sortable?, sortValue? }]`, `onRowClick` (keyboard accessible), `empty`, `maxHeight` for sticky header. `SimpleTable` wraps it. |
-| `Tooltip` | Short hover/focus explanations. |
-| `Modal` / `ConfirmDialog` / `useConfirm` | Dialogs. Use `ConfirmDialog` instead of `window.confirm` for destructive actions. |
-| `Skeleton`, `SkeletonText`, `StatCardSkeleton`, `CardSkeleton`, `TableSkeleton`, `LoadingState` | Loading states. Prefer skeletons shaped like the content. |
-| `EmptyState`, `ErrorBanner` | Empty and error states (with a retry action when possible). |
-| Forms | `.field` on inputs/selects/textareas, `.label` on labels, `.eyebrow` for small section labels, `.code-block` for JSON/logs. |
-
-## 5. Motion (`src/components/ui/motion.js`)
-- Use the shared presets (`pageTransition`, `fadeUp`, `popover`, `dialog`, `backdrop`, `drawerLeft`); durations 150–320 ms, ease-out.
-- Animate opacity and transform only. No bouncing, no infinite decorative loops (the health pulse and skeleton shimmer are the only loops).
-- Reduced motion is honoured globally via `<MotionConfig reducedMotion="user">` and CSS; don't bypass it.
-
-## 6. Navigation and shell
-- Sidebar groups and labels live in `src/config/navigation.js`; visibility is still decided by each role's `allowedTabs` in `roleConfig.js`.
-- The top bar shows breadcrumbs (portal › section › page), backend health and the user menu. Don't repeat the page title in a hero banner.
-
-## 7. Copy
-- Sentence case for titles, labels and buttons. Plain verbs: Analyse, Approve, Reject, Upload, Search.
-- Explain technical features in user terms: "Human approval required" not "HITL"; "Knowledge base" not "RAG".
-- No emojis, exclamation marks or hype words ("elite", "supercharge", "magic").
-
-## 8. Never
-- Raw palette colours or hex values in workspace pages; `animate-bounce`/`animate-ping`.
-- Decorative badges or icons in coloured circles without meaning.
-- Fabricated metrics, sample numbers or fake trends — every figure must come from the API.
-- Third-party brand names, logos or brand colours (including the hackathon host's) as our branding.
-
-## Checklist before handing off
-`npm run build` and `npm test` pass in `code/src/frontend`, and:
-`grep -nE "slate-|indigo-|violet-|purple-|fuchsia-|sky-|rose-|amber-|emerald-|#[0-9A-Fa-f]{6}" <changed workspace files>` returns nothing unexpected.
+## Constraints for agents doing the conversion
+- Change **only** `className` strings, markup structure for layout, and visible copy. Do **not** change state, hooks, handlers,
+  API calls, props, exports, imports of logic, or role/RBAC behaviour. Remove unused icon imports you stop using.
+- Do not edit `src/components/ui/*`, `src/components/layout/*`, `src/lib/*`, `src/context/*`, `src/config/*`, or `tailwind.config.js`.
+- Finish with `npm run build --prefix code/src/frontend` passing, and grep your files for leftovers:
+  `grep -nE "slate-|indigo-|violet-|purple-|fuchsia-|sky-|rose-|amber-|emerald-|gradient|backdrop-blur|text-white|rounded-2xl" <files>`
+  (only `text-white` on `bg-accent` may remain).
