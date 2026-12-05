@@ -8,7 +8,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core.security import get_optional_user, require_roles_if_rbac
-from app.invoice import agent, attack, costs, repository as repo, review_agent, vendor_risk
+from app.invoice import agent, attack, costs, notifications, repository as repo, review_agent, vendor_risk
 from app.invoice.documents import render_page_png
 
 router = APIRouter(prefix="/invoices", tags=["SmartInvoice"])
@@ -64,8 +64,13 @@ async def process_sample(wo: str, request: Request, use_ai: bool = True, user=De
     if not pair:
         raise HTTPException(404, f"Sample {wo} not found (is the organiser data.zip available?)")
     inv_name, inv_b, wo_name, wo_b = pair
-    return await agent.process_case(inv_b, inv_name, wo_b, wo_name, use_ai=use_ai, actor="demo",
-                                    prepared_by=_who(user), base_url=_base(request))
+    try:
+        return await agent.process_case(inv_b, inv_name, wo_b, wo_name, use_ai=use_ai, actor="demo",
+                                        prepared_by=_who(user), base_url=_base(request))
+    except Exception as exc:  # noqa: BLE001
+        notifications.notify_processing_failed(wo, notifications.sanitize_error(exc), actor=_who(user),
+                                               source="sample_process")
+        raise HTTPException(500, "Invoice processing failed; an operations notification was recorded.") from exc
 
 
 def _existing(data: bytes) -> dict:
@@ -97,9 +102,14 @@ async def process_upload(request: Request, invoice: UploadFile = File(...),
                          user=Depends(get_optional_user)):
     inv_b = await _read_upload(invoice, "Invoice")
     wo_b = await _read_upload(work_order, "Work order") if work_order is not None and work_order.filename else None
-    return await agent.process_case(inv_b, invoice.filename or "invoice.pdf", wo_b,
-                                    (work_order.filename if wo_b else None), use_ai=use_ai, actor="upload",
-                                    prepared_by=_who(user), base_url=_base(request))
+    try:
+        return await agent.process_case(inv_b, invoice.filename or "invoice.pdf", wo_b,
+                                        (work_order.filename if wo_b else None), use_ai=use_ai, actor="upload",
+                                        prepared_by=_who(user), base_url=_base(request))
+    except Exception as exc:  # noqa: BLE001
+        notifications.notify_processing_failed(invoice.filename or "upload", notifications.sanitize_error(exc),
+                                               actor=_who(user), source="upload_process")
+        raise HTTPException(500, "Invoice processing failed; an operations notification was recorded.") from exc
 
 
 @router.post("/batch")
@@ -167,6 +177,7 @@ def case(case_id: str):
     if not found:
         raise HTTPException(404, "Case not found")
     found["vendor_risk"] = vendor_risk.case_vendor_risk(found)
+    found["notifications"] = repo.list_notifications(case_id=case_id)
     return found
 
 
@@ -195,6 +206,8 @@ class DecisionIn(BaseModel):
 class SendDraftIn(BaseModel):
     subject: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=4000)
+    is_test: bool = False
+    preview_confirmed: bool = True
 
 
 @router.post("/cases/{case_id}/decision")
@@ -210,7 +223,8 @@ def decision(case_id: str, body: DecisionIn, user=Depends(require_roles_if_rbac(
 def send_draft(case_id: str, body: SendDraftIn, user=Depends(require_roles_if_rbac("company", "admin"))):
     actor = (user or {}).get("email") or (user or {}).get("sub") or "anonymous"
     try:
-        return agent.send_draft(case_id, actor, body.subject, body.body)
+        return agent.send_draft(case_id, actor, body.subject, body.body,
+                                is_test=body.is_test, preview_confirmed=body.preview_confirmed)
     except agent.CaseError as exc:
         raise HTTPException(exc.status, exc.message)
 
