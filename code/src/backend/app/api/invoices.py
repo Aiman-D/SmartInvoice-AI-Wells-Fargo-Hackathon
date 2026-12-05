@@ -215,6 +215,15 @@ def send_draft(case_id: str, body: SendDraftIn, user=Depends(require_roles_if_rb
         raise HTTPException(exc.status, exc.message)
 
 
+@router.post("/cases/{case_id}/ask-vendor")
+def ask_vendor(case_id: str, request: Request, user=Depends(require_roles_if_rbac("company", "admin"))):
+    """Email the vendor one plain question per open check, with a single-use reply link. Nothing is paid."""
+    try:
+        return agent.ask_vendor(case_id, _who(user), _base(request))
+    except agent.CaseError as exc:
+        raise HTTPException(exc.status, exc.message)
+
+
 @router.post("/cases/{case_id}/investigate")
 async def investigate(case_id: str, use_ai: bool = True, user=Depends(require_roles_if_rbac("company", "admin"))):
     """Run the review agent on a case. It only recommends; nothing is approved, paid or changed."""
