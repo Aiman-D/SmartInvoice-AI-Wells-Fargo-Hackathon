@@ -75,7 +75,7 @@ See [Scale and reliability](#scale-and-reliability).
 | **Already processed** | A re-sent invoice file is recognised by its hash, and the existing case is offered instead of a new run | Process invoice |
 | **What would make this pass?** | Re-runs the rules on corrected copies of the invoice: bill the completed quantity, the contract rate, drop unrequested lines. It shows each fix, its clause and the resulting route, and what still needs a person. No AI | Case page |
 | **Policy citations** | Every recommendation cites the AP policy or contract clause it relies on; a citation that wasn't actually retrieved is dropped | Case page, Ask AI |
-| **Review agent** | Investigates an exception with read-only tools and recommends an action, a supported amount and a draft vendor message. It can't approve or pay | Case page |
+| **Review agent** | Investigates an exception with read-only tools and recommends an action, a supported amount and a draft vendor message. The draft goes through a writer and critic loop: an LLM rewrites it, code checks every number against the case, a critic model grades it, and a failed draft is redone (3 tries) or the plain template is kept. It can't approve or pay | Case page |
 | **Send this draft** | An approver edits and sends the agent's vendor draft; the audit log names who sent it and whether they edited it | Case page |
 | **Role-scoped Ask AI** | A chat assistant over cases and policy. Each fixed, read-only tool checks the user's role on the server, results are PII-redacted, and every answer cites its sources | Ask AI button |
 | **MCP server** | The same role-scoped tools over the Model Context Protocol, so Claude Code, Copilot or any MCP client can query accounts payable with the same permissions. Tested with Claude Code as a real client | Integrations, `/api/mcp` |
@@ -248,7 +248,7 @@ What happens to one invoice, which part of the code does it, and with what techn
 | 10 | **Decision gate** | Pays automatically only if Authorised **and** every check passes **and** confidence ≥ 85% **and** amount ≤ $1,000 | `invoice/rules.py` (`decide`) | Deterministic Python |
 | 11a | **Pay** (safe) | Builds the SAP payment request and submits it with a pay-once key | `invoice/payment.py` | JSON + `Idempotency-Key` header |
 | 11b | **Escalate** (not safe) | Emails the right contact, with a one-time vendor link, and queues the case | `invoice/agent.py`, `api/vendor.py` | Mock mailbox, hashed one-time tokens |
-| 11c | **Review agent (optional)** | On an exception case, the agent uses read-only tools including `search_policy`, works out the evidence-supported amount and recommends an action plus a vendor draft. Policy citations are checked against retrieved clauses; recommendation only. Works offline with a scripted planner | `invoice/review_agent.py`, `invoice/policy.py` | Groq gpt-oss-120b JSON tool loop (max 6 calls), scripted fallback |
+| 11c | **Review agent (optional)** | On an exception case, the agent uses read-only tools including `search_policy`, works out the evidence-supported amount and recommends an action plus a vendor draft. Policy citations are checked against retrieved clauses. The vendor draft is rewritten by a writer model and graded by a fact check in code and a critic model, with up to 3 drafts and the template as fallback (`invoice/vendor_draft.py`); recommendation only. Works offline with a scripted planner | `invoice/review_agent.py`, `invoice/policy.py` | Groq gpt-oss-120b JSON tool loop (max 6 calls), scripted fallback |
 | 12 | **Human decision** | An approver approves, rejects or overrides, with a note. Maker-checker is enforced | `api/invoices.py` | JWT roles (RBAC) |
 | 13 | **Audit** | Every step is written to a hash-chained log. `/audit/verify` checks the chain | `invoice/repository.py` | SQLite + sha256 |
 | 14 | **Report** | `outcome.xlsx` in the organisers' exact six-column format | `invoice/outcome.py` | openpyxl |
@@ -307,7 +307,7 @@ Workspace pages need a sign-in, and each role only sees its own pages. Sign-up a
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
 | Sign-up and sign-in | BetterAuth (Node, internal only) | Stores and checks passwords; FastAPI issues the role token |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
-| Testing | pytest (offline, LLM mocked), fpdf2 | 351 tests, synthetic bench PDFs |
+| Testing | pytest (offline, LLM mocked), fpdf2 | 362 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |
 
 ## Security
@@ -392,7 +392,7 @@ Full report: [`EVALUATION.md`](EVALUATION.md).
 | Policy grounding and Ask AI | Real-model checks and role restrictions are described in [EVALUATION.md](EVALUATION.md) |
 | Attack it | Five presets caught with AI off; matching completion notes are auto-paid |
 | Hold-out notes written from the FAQ by a second model (4 sets of 60) | Blind sets on first contact, rules only: 66.7% and 56.7%. Now rules only: dev 96.7%, test 91.7%, blind 95.0% and 78.3%; **0** wrongly Authorised on every set. Details in [EVALUATION.md](EVALUATION.md) §19 |
-| Offline tests | 351 passing |
+| Offline tests | 362 passing |
 
 In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role. It is built fresh from the cases processed so far, one row per work order: one invoice gives one row, none gives just the header. It never processes anything itself. Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
 
@@ -427,7 +427,7 @@ code/src/backend/app/
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
-code/test/                     351 offline tests
+code/test/                     362 offline tests
 ```
 
 ## Email notifications

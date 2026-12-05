@@ -5,7 +5,7 @@ What was tested, how, and what the numbers do and do not show. Data: the 20 orga
 ## 1. Method
 - **Run.** `python3 scripts/run_uc05_batch.py` inside the Docker image (Tesseract installed), rules only, no LLM. It writes `artifacts/output/outcome.xlsx`, `payment_requests/`, `exception_emails/` and `audit_log.jsonl`. Cases are processed in order WO-101 to WO-120 against a fresh database.
 - **Labels.** Written by the team from the organiser FAQ definitions of the four classes after reading each pair. They are not organiser-provided ground truth. The organiser's own `docs/Data and FAQs/outcome.xlsx` was not used to tune the rules.
-- **Unit and API tests.** 351 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
+- **Unit and API tests.** 362 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
 
 ## 2. Headline results (20 pairs)
 
@@ -208,7 +208,7 @@ Real-model checks (Groq gpt-oss-120b with Gemini fallback) produced these result
 | Admin asks for overrides and chain verification | `overrides` and `verify_audit` |
 | Review agent returns invented IDs AP-CL-102 and AP-CL-108 | Both IDs dropped by the citation guard |
 
-`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 351 passing tests.
+`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 362 passing tests.
 
 ### SmartInvoice MCP server
 The server implements MCP as plain JSON-RPC 2.0 without a new dependency. HTTP uses Streamable HTTP at `POST /api/mcp` with JSON responses and requires a Bearer JWT; the role is taken from the token, and server-side checks refuse tools outside that role even when called directly. Stdio (`python -m app.invoice.mcp_server`) is for a local trusted user and uses `SMARTINVOICE_MCP_ROLE`, defaulting to `user`.
@@ -436,3 +436,16 @@ A blocked call returns nothing and the agent uses rules only for that step. `tes
 NeMo engine loads offline, each rail on good and bad inputs, that a blocked input never calls the model, and that
 the notes reader falls back to rules when its answer is blocked. `GET /api/invoices/guardrails` reports the engine
 and how many inputs and answers were checked and blocked.
+
+## 22. Writer and critic loop for the vendor draft
+
+The Review agent's vendor message used to be a fixed template. With an LLM configured it now goes through a writer and critic loop (`invoice/vendor_draft.py`):
+
+1. A writer model rewrites the message using only the case facts (invoice and work order numbers, failed check reasons, the required request and the deterministic amounts).
+2. A fact check in code rejects a draft that changes or drops the invoice or work order number, adds a number or amount not in the facts, leaves out the supported amount or credit for a short-pay, adds a link or email address, promises payment the action does not allow, is too short or long, or contains instruction-like text.
+3. A critic model grades the drafts that pass: every claim supported, the request made, polite and clear.
+4. A failed draft goes back to the writer with the problems listed, up to 3 drafts in all.
+
+If no draft passes, or the model, a NeMo rail or the critic is unavailable, the original template is kept. So the message can only stay the same or improve, and an approver still decides whether to send it. Cases with an injection finding skip the rewrite. Each round is recorded on the case and shown under the draft.
+
+Tests (`test_invoice_vendor_draft.py`, all LLM calls mocked) cover a draft passing first time, an invented deadline caught by the fact check and fixed in round 2, feedback reaching the writer, a critic that rejects every round, writer and critic outages, the output rail blocking "approve the invoice", and the injection skip. Live run on WO-103-A (Dispute, request correction): Gemini's draft passed both checks in round 1, and every figure in it ($440.00 supported and billed, 6 requested, 4 done) came from the case.
