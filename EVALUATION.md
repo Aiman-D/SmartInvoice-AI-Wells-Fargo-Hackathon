@@ -385,7 +385,18 @@ requested", "the ones in the left column") are Work not done under FAQ Q15, wher
 
 **Rules + AI.** Test set with Groq gpt-oss-120b through the NeMo rails and the reconcile loop (§20, §21): 90.0%,
 0 wrongly Authorised; part of the run hit Groq's free-tier rate limit and fell back to rules for those calls.
-Blind 2 (after the parser fixes): 78.3%, 0 wrongly Authorised, the same as rules only. Groq's free-tier quota was largely used up by then: in 10 of the 13 misses the model gave no answer, so those cases ran on rules alone and this run says little about the AI step itself. The safety property held either way.
+Blind sets with fresh Groq and Gemini keys (every call answered):
+
+| Blind set | Rules only | Rules + AI | Wrongly Authorised |
+|---|---|---|---|
+| Blind 1 | 95.0% | 93.3% | 0 / 0 |
+| Blind 2 | 78.3% | 75.0% | 0 / 0 |
+
+The AI step costs 1-2 cases per set, and every one of those goes the safe way: when the two readers disagree the
+case goes to Need Review (11 of the 19 AI-on misses). The reconcile loop cleared none of them, because in these
+cases the rules were the reader that was wrong, and the second look may only confirm the rules, never overrule
+them. That is the price of the design rule "AI can only add review": on notes the rules misread, the AI catches
+the misreading and routes the case to a person instead of letting a wrong count through.
 
 Reproduce: `python3 scripts/run_holdout.py` (rules only) or, in the Docker image with a key,
 `python3 scripts/run_holdout.py --ai --sleep 4 --file artifacts/holdout/notes_cases_test.json`.
