@@ -3,7 +3,7 @@ import { Download } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { downloadOutcome } from '../../lib/invoiceApi';
 
-// One-click download of the organisers' outcome.xlsx, filled for the 20 sample pairs.
+// One-click download of the organisers' outcome.xlsx, filled with the cases processed so far.
 export function OutcomeButton({ disabled, label = 'outcome.xlsx', onError, onDone }) {
   const [busy, setBusy] = useState(false);
   const click = async () => {
@@ -12,7 +12,7 @@ export function OutcomeButton({ disabled, label = 'outcome.xlsx', onError, onDon
   };
   return (
     <Button variant="secondary" size="sm" onClick={click} loading={busy} disabled={disabled}
-      title="The organisers' outcome sheet, filled for the 20 sample pairs">
+      title="The organisers' outcome sheet, one row per processed work order">
       <Download /> {label}
     </Button>
   );

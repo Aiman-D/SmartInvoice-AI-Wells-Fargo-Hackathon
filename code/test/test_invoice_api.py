@@ -278,16 +278,16 @@ def test_already_processed_lookup_and_duplicate_link(client):
 
 
 @needs_zip
-def test_outcome_xlsx_generated_on_demand_without_a_batch_run(client):
-    x = client.get("/api/invoices/outcome.xlsx")
+def test_outcome_xlsx_with_no_cases_is_header_only(client):
+    x = client.get("/api/invoices/outcome.xlsx")   # nothing processed: header only, no batch run
     assert x.status_code == 200
     import io
     ws = load_workbook(io.BytesIO(x.content)).active
-    assert ws.title == "Classification" and ws.max_row == 21
+    assert ws.title == "Classification" and ws.max_row == 1 and client.get("/api/invoices/cases").json() == []
 
 
 @needs_zip
-def test_batch_reuses_processed_sample_and_admin_can_clear(client):
+def test_batch_reuses_processed_sample_and_any_role_can_reset(client):
     first = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false")
     assert first.status_code == 200
     rows = client.post("/api/invoices/batch?use_ai=false").json()["rows"]
@@ -295,9 +295,8 @@ def test_batch_reuses_processed_sample_and_admin_can_clear(client):
     client.post("/api/invoices/batch?use_ai=false")
     assert len(client.get("/api/invoices/cases").json()) == 20  # a second run files nothing new
     tok = lambda role: client.post("/api/auth/demo-switch", json={"role": role}).json()["access_token"]  # noqa: E731
-    for role in ("user", "company"):
-        assert client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok(role)}"}).status_code == 403
-    ok = client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok('admin')}"})
+    assert client.post("/api/invoices/reset").status_code == 401             # must be signed in
+    ok = client.post("/api/invoices/reset", headers={"Authorization": f"Bearer {tok('user')}"})  # any role
     assert ok.status_code == 200 and ok.json()["cleared"] == 20
     assert client.get("/api/invoices/cases").json() == []
     again = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false").json()
