@@ -8,7 +8,7 @@ const AppContext = createContext(null);
 
 export function AppProvider({ children }) {
   const [mockMode, setMockMode] = useState(
-    () => import.meta.env.VITE_DEFAULT_MOCK === 'true'
+    () => FEATURES.OFFLINE_DEMO && import.meta.env.VITE_DEFAULT_MOCK === 'true'
   );
   const [health, setHealth] = useState({
     connected: false,
