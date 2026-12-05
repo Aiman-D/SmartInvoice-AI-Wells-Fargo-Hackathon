@@ -83,7 +83,7 @@ See [Scale and reliability](#scale-and-reliability).
 | **Learning from approvers** | Measures how often approvers agree with the agent, lists overrides, shows the checks people overrule most, and counts drafts sent and edited | Dashboard |
 | **Vendor risk signals** | A score per vendor from exceptions, overbilling ($), duplicates, bank changes, pressure text and volume spikes, each with its evidence cases. Advisory only; it never changes a decision | Dashboard, case chip, Ask AI, MCP |
 | **Cost & latency** | Time per step, model calls, tokens and cost per invoice and per agent run, against manual handling cost | Case page, Scale |
-| **Automation dial** | Shows how auto-pay rate and errors change with the confidence threshold and amount limit | Automation dial |
+| **Automation dial** | Shows how auto-pay rate and errors change with the confidence threshold and amount limit; an admin can apply the new values as the live auto-pay policy | Automation dial |
 | **Vendor reply loop** | The vendor gets a single-use link, replies or sends a corrected invoice, and the rules re-run | Vendor reply link |
 | **Human-in-the-loop** | Approve, reject or override, each with a note. Maker-checker means the preparer can't approve | Case page |
 | **Audit & controls** | Hash-chained audit log with verify, maker-checker and idempotent SAP payment views, and an outcome spreadsheet export | Controls & audit |
@@ -176,7 +176,7 @@ You upload an invoice (a PDF or a scanned photo). SmartInvoice:
 | Tamper-evident audit | Each audit entry includes the hash of the one before it. One click checks the whole chain |
 | Vendor reply loop | Exception emails contain a one-time link. The vendor uploads a fix, the case is re-checked, and a person still approves it |
 | Hard-case bench | Generates hundreds of tricky synthetic invoices (overbilling, partial work, duplicates, injections, bad scans) and scores the system |
-| Automation dial | A slider for the confidence threshold. Shows the automation rate against the error rate, hours saved and overbilling caught |
+| Automation dial | A slider for the confidence threshold and a box for the amount limit. Shows the automation rate against the error rate, hours saved and overbilling caught. An admin clicks Apply policy to make them live for new invoices (defaults 85% and $1,000, limit capped at $5,000, each change in the audit log) |
 | Scale page | Background jobs, live throughput, p50/p95 latency, cache hit rate |
 
 ## Architecture
@@ -431,6 +431,7 @@ code/src/backend/app/
 │   ├── notifications.py  configurable email policy, SMTP/Resend delivery, preview, retries
 │   ├── repository.py     SQLite storage + audit hash chain + notification ledger
 │   ├── cache.py · jobs.py · insights.py   scale and automation dial
+│   ├── autopay.py        live auto-pay threshold and limit (admin sets them on the dial)
 │   ├── outcome.py        outcome.xlsx
 │   └── synth.py · bench.py                hard-case bench
 ├── api/
