@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { X, ShieldCheck, User, Building2, Shield, Eye, EyeOff, ArrowRight, LogOut } from 'lucide-react';
+import { X, ShieldCheck, Eye, EyeOff, ArrowRight, LogOut } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
-import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
+import { ROLES } from '../../config/roleConfig';
 import type { AuthMode } from './Navbar';
 
 interface AuthModalProps {
@@ -12,39 +12,14 @@ interface AuthModalProps {
   onClose: () => void;
 }
 
-type RoleKey = 'user' | 'company' | 'admin';
-
-const ROLE_ICONS: Record<RoleKey, React.ComponentType<{ className?: string }>> = {
-  user: User,
-  company: Building2,
-  admin: Shield,
-};
-
-const ROLE_ICON_TONE: Record<RoleKey, string> = {
-  user: 'text-sky-700',
-  company: 'text-emerald-700',
-  admin: 'text-rose-700',
-};
-
 export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose }) => {
   const prefersReducedMotion = useReducedMotion();
-  const {
-    user,
-    roleConfig,
-    setUser,
-    switchDemoRole,
-    enterWorkspace,
-    logout,
-    health,
-    mockMode,
-    addToast,
-  } = useApp();
+  const { user, roleConfig, setUser, enterWorkspace, logout, mockMode, addToast } = useApp();
 
   const normalizeMode = (m: AuthMode): 'login' | 'register' =>
     m === 'register' ? 'register' : 'login';
 
   const [mode, setMode] = useState<'login' | 'register'>(() => normalizeMode(initialMode));
-  const [selectedRole, setSelectedRole] = useState<RoleKey>('user');
   const [name, setName] = useState('');
   const [org, setOrg] = useState('');
   const [email, setEmail] = useState('');
@@ -71,8 +46,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
-
-  const allowQuickSwitch = mockMode || health.allowDemoRoleSwitch;
 
   const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
@@ -121,7 +94,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
       setUser(res.user);
       setPassword('');
       setConfirmPassword('');
-      const roleLabel = ROLES[res.user?.role]?.label || res.user?.role;
+      const roleKey = res.user?.role as 'user' | 'company' | 'admin';
+      const roleLabel = ROLES[roleKey]?.label || res.user?.role;
       addToast(`Signed in as ${res.user.name} (${roleLabel})`, 'success');
       onClose();
       enterWorkspace();
@@ -131,29 +105,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
       setLoading(false);
     }
   };
-
-  const handleRolePortalSignIn = async (targetRole: RoleKey) => {
-    setSelectedRole(targetRole);
-    if (!allowQuickSwitch) {
-      setError('Demo role switching is disabled on this server. Sign in with your email and password.');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const ok = await switchDemoRole(targetRole);
-      if (ok) {
-        onClose();
-        enterWorkspace();
-      } else {
-        setError('Could not sign in to the selected portal. Check that the backend server is running.');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const selectedMeta = ROLES[selectedRole];
 
   return (
     <AnimatePresence>
@@ -177,20 +128,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.97, y: 10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="glass-light relative z-10 my-auto w-full max-w-lg rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.08]"
+            className="glass-light relative z-10 my-auto w-full max-w-md rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.08]"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
-                  SmartInvoice AI · Role-Based Access
+                  SmartInvoice AI
                 </p>
                 <h2 id="landing-auth-title" className="font-editorial mt-1 text-2xl text-slate-950">
-                  {mode === 'login' ? 'Sign in to your portal' : 'Create your account'}
+                  {mode === 'login' ? 'Sign in' : 'Create an account'}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {mode === 'login'
-                    ? 'Sign in with your account credentials, or enter one of the 3 role portals.'
-                    : 'Choose your workspace role and register with your work email.'}
+                    ? 'Your workspace and permissions are assigned from your verified account.'
+                    : 'New accounts start with AP Processor access.'}
                 </p>
               </div>
               <button
@@ -210,7 +161,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                     Signed in as {user.name}
                   </p>
                   <p className="truncate text-[11px] text-slate-600">
-                    {user.email} · {roleConfig.label} ({roleConfig.portalTitle})
+                    {user.email} · {roleConfig.label}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -264,50 +215,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               </button>
             </div>
 
-            {/* 3 Role Portals */}
-            <div className="mt-4">
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-medium text-slate-600">
-                  {mode === 'login' ? 'Select portal role' : 'Target workspace role'}
-                </span>
-                <span className="text-[11px] text-slate-400">{selectedMeta.portalTitle}</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(ROLE_ORDER as RoleKey[]).map((rk) => {
-                  const cfg = ROLES[rk];
-                  const Icon = ROLE_ICONS[rk];
-                  const active = selectedRole === rk;
-                  return (
-                    <button
-                      key={rk}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => setSelectedRole(rk)}
-                      className={`flex flex-col items-start gap-1 rounded-2xl border p-2.5 text-left transition-all ${
-                        active
-                          ? 'border-sky-600/40 bg-white shadow-sm ring-1 ring-sky-600/20'
-                          : 'border-slate-900/10 bg-white/65 hover:bg-white'
-                      }`}
-                    >
-                      <div className="flex w-full items-center justify-between">
-                        <Icon className={`h-3.5 w-3.5 ${ROLE_ICON_TONE[rk]}`} />
-                        <span className="text-[10px] font-mono text-slate-400">{rk}</span>
-                      </div>
-                      <span className="text-xs font-semibold text-slate-900">{cfg.label}</span>
-                      <span className="line-clamp-2 text-[10px] leading-snug text-slate-500">
-                        {cfg.portalTitle}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mt-2 rounded-xl border border-slate-900/[0.06] bg-white/60 px-3 py-1.5 text-[11px] text-slate-600">
-                {mode === 'register' && selectedRole !== 'user'
-                  ? `Self-registration creates an AP Processor account first for security; an Auditor / Admin can promote your account to ${selectedMeta.label}.`
-                  : selectedMeta.subtitle}
-              </p>
-            </div>
-
             <form onSubmit={handleSubmit} className="mt-4 space-y-3">
               {mode === 'register' && (
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -324,13 +231,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       autoComplete="name"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="Enter your full name"
+                      placeholder="Full name"
                       className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
                     />
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-org">
-                      Department / Org
+                      Department <span className="font-normal text-slate-400">(optional)</span>
                     </label>
                     <input
                       id="auth-org"
@@ -339,7 +246,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       autoComplete="organization"
                       value={org}
                       onChange={(e) => setOrg(e.target.value)}
-                      placeholder={selectedMeta.demoOrg}
+                      placeholder="Accounts Payable"
                       className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
                     />
                   </div>
@@ -431,22 +338,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       ? 'Signing in...'
                       : 'Creating account...'
                     : mode === 'login'
-                    ? 'Sign in with email'
-                    : 'Create AP Processor account'}
+                    ? 'Sign in'
+                    : 'Create account'}
                 </span>
               </button>
-
-              {mode === 'login' && allowQuickSwitch && (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleRolePortalSignIn(selectedRole)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-slate-900/15 bg-white/85 px-5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-white disabled:opacity-50"
-                >
-                  <span>Quick switch to {selectedMeta.label} ({selectedMeta.portalTitle})</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              )}
             </form>
           </motion.div>
         </div>

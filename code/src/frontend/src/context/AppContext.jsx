@@ -23,10 +23,10 @@ export function AppProvider({ children }) {
 
   // RBAC Portal State
   const [activeRole, setActiveRole] = useState(DEFAULT_ROLE);
-  const roleConfig = ROLES[activeRole] || ROLES.company;
+  const roleConfig = ROLES[activeRole] || ROLES.user;
 
-  const [activeTab, setActiveTab] = useState(
-    FEATURES.RBAC_VIEWS ? ROLES[DEFAULT_ROLE].homeTab : 'invoice-dashboard'
+  const [activeTab, setActiveTabState] = useState(
+    FEATURES.RBAC_VIEWS ? ROLES[DEFAULT_ROLE].homeTab : 'processor-dashboard'
   );
   const [showLanding, setShowLanding] = useState(
     () => !(getAuthToken() && sessionStorage.getItem('smartinvoice_in_workspace') === '1')
@@ -46,6 +46,23 @@ export function AppProvider({ children }) {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4000);
   }, []);
+
+  const setActiveTab = useCallback(
+    (nextTab) => {
+      if (FEATURES.RBAC_VIEWS && !roleConfig.allowedTabs.includes(nextTab)) {
+        addToast(`Access restricted: ${roleConfig.label} cannot open that view.`, 'warning');
+        return;
+      }
+      setActiveTabState(nextTab);
+    },
+    [roleConfig, addToast]
+  );
+
+  useEffect(() => {
+    if (FEATURES.RBAC_VIEWS && !roleConfig.allowedTabs.includes(activeTab)) {
+      setActiveTabState(roleConfig.homeTab);
+    }
+  }, [activeRole, roleConfig, activeTab]);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -96,7 +113,7 @@ export function AppProvider({ children }) {
           setUser(existing);
           if (ROLES[existing.role]) {
             setActiveRole(existing.role);
-            if (FEATURES.RBAC_VIEWS) setActiveTab(ROLES[existing.role].homeTab);
+            if (FEATURES.RBAC_VIEWS) setActiveTabState(ROLES[existing.role].homeTab);
           }
         }
       } catch {
@@ -166,7 +183,7 @@ export function AppProvider({ children }) {
     if (u?.role && ROLES[u.role]) {
       setActiveRole(u.role);
       if (FEATURES.RBAC_VIEWS) {
-        setActiveTab(ROLES[u.role].homeTab);
+        setActiveTabState(ROLES[u.role].homeTab);
       }
     }
   }, []);

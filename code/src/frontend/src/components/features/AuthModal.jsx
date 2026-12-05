@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, User, Building2, Shield } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
-import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -12,8 +11,6 @@ export function AuthModal({ forceOpen = false }) {
     setAuthModalOpen,
     authPrefillEmail,
     setUser,
-    switchDemoRole,
-    health,
     mockMode,
     addToast,
     domainConfig,
@@ -35,7 +32,6 @@ export function AuthModal({ forceOpen = false }) {
   }, [authPrefillEmail, authModalOpen]);
 
   const isOpen = forceOpen || authModalOpen;
-  const allowQuickSwitch = mockMode || health.allowDemoRoleSwitch;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -44,31 +40,14 @@ export function AuthModal({ forceOpen = false }) {
     try {
       const res =
         mode === 'login'
-          ? await api.login({ email, password, mockMode })
-          : await api.register({ name, email, password, mockMode });
+          ? await api.login({ email: email.trim(), password, mockMode })
+          : await api.register({ name: name.trim(), email: email.trim(), password, mockMode });
       setUser(res.user);
       setAuthModalOpen(false);
       setPassword('');
       addToast(`Signed in as ${res.user.name} (${res.user.role})`, 'success');
     } catch (err) {
       setError(err.message || 'Authentication failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const quickRole = async (targetRole) => {
-    if (!allowQuickSwitch) {
-      setEmail(`${targetRole}@demo.dev`);
-      setPassword('');
-      setMode('login');
-      setError('Enter the password for this account (demo-switch is disabled in production).');
-      return;
-    }
-    setLoading(true);
-    try {
-      await switchDemoRole(targetRole);
-      setAuthModalOpen(false);
     } finally {
       setLoading(false);
     }
@@ -81,34 +60,10 @@ export function AuthModal({ forceOpen = false }) {
       open={isOpen}
       onClose={forceOpen ? undefined : () => setAuthModalOpen(false)}
       title={mode === 'login' ? `Sign in to ${domainConfig.appName}` : 'Create an account'}
-      subtitle={
-        allowQuickSwitch
-          ? 'Use a demo persona or your email and password'
-          : 'Email and password required'
-      }
+      subtitle="Enter your email and password"
       maxWidth="max-w-md"
     >
       <div className="space-y-4">
-        {allowQuickSwitch && (
-          <>
-            <div className="grid grid-cols-3 gap-2">
-              {ROLE_ORDER.map((rk) => {
-                const Icon = rk === 'user' ? User : rk === 'company' ? Building2 : Shield;
-                const tone = rk === 'user' ? 'text-info' : rk === 'company' ? 'text-accent' : 'text-danger';
-                return (
-                  <Button key={rk} type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole(rk)}>
-                    <Icon className={`h-3.5 w-3.5 ${tone}`} /> {ROLES[rk].label}
-                  </Button>
-                );
-              })}
-            </div>
-
-            <div className="relative text-center text-2xs text-ink-3">
-              <span className="bg-surface px-2">sign in with email & password</span>
-            </div>
-          </>
-        )}
-
         <form onSubmit={handleSubmit} className="space-y-3">
           {mode === 'register' && (
             <>
@@ -123,7 +78,7 @@ export function AuthModal({ forceOpen = false }) {
                 />
               </div>
               <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
-                New accounts start with standard access. An administrator can change your role.
+                New accounts start with AP Processor access. An Auditor / Admin can promote your role.
               </p>
             </>
           )}
