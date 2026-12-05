@@ -1,0 +1,238 @@
+"""UC05 SmartInvoice API: process invoices, review queue, decisions, batch evaluation, dashboard."""
+import asyncio
+import io
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from pydantic import BaseModel, Field
+
+from app.core.security import get_optional_user, require_roles_if_rbac
+from app.invoice import agent, attack, costs, repository as repo, review_agent, vendor_risk
+from app.invoice.documents import render_page_png
+
+router = APIRouter(prefix="/invoices", tags=["SmartInvoice"])
+
+MAX_UPLOAD = 10 * 1024 * 1024
+_PNG_CACHE: dict = {}
+_LATEST_OUTCOME: dict = {"xlsx": None}
+_MAGIC = (b"%PDF", b"\x89PNG", b"\xff\xd8\xff")
+
+
+async def _read_upload(f: UploadFile, label: str) -> bytes:
+    data = await f.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, f"{label} is larger than 10 MB")
+    if not data.startswith(_MAGIC):
+        raise HTTPException(415, f"{label} must be a PDF, PNG or JPEG file")
+    return data
+
+
+def _who(user) -> str:
+    return (user or {}).get("sub") or (user or {}).get("email") or "system"
+
+
+def _base(request: Request) -> str:
+    return str(request.base_url).rstrip("/")
+
+
+class AttackIn(BaseModel):
+    kind: Literal["notes", "vendor_message", "invoice_line"]
+    text: str = Field(min_length=1, max_length=1500)
+    use_ai: bool = False
+
+
+@router.get("/attack/presets")
+def attack_presets():
+    return attack.PRESETS
+
+
+@router.post("/attack")
+async def run_invoice_attack(body: AttackIn, request: Request, user=Depends(get_optional_user)):
+    if not body.text.strip():
+        raise HTTPException(422, "text must not be blank")
+    return await attack.run_attack(body.kind, body.text, body.use_ai, _who(user), _base(request))
+
+
+@router.get("/samples")
+def samples():
+    return agent.list_samples()
+
+
+@router.post("/samples/{wo}/process")
+async def process_sample(wo: str, request: Request, use_ai: bool = True, user=Depends(get_optional_user)):
+    pair = agent.sample_pair(wo)
+    if not pair:
+        raise HTTPException(404, f"Sample {wo} not found (is the organiser data.zip available?)")
+    inv_name, inv_b, wo_name, wo_b = pair
+    return await agent.process_case(inv_b, inv_name, wo_b, wo_name, use_ai=use_ai, actor="demo",
+                                    prepared_by=_who(user), base_url=_base(request))
+
+
+def _existing(data: bytes) -> dict:
+    """Live cases that already hold this exact invoice file, so the UI can open one instead of re-running."""
+    sha = repo.sha256_hex(data)
+    found = [c for c in (repo.get_case(i) for i in repo.find_hash_duplicates(sha)) if c]
+    return {"sha256": sha, "cases": [{"id": c["id"], "classification": c.get("classification"), "status": c.get("status"),
+                                      "created_at": c.get("created_at"),
+                                      "total": ((c.get("invoice") or {}).get("fields") or {}).get("total", {}).get("value")}
+                                     for c in found]}
+
+
+@router.get("/samples/{wo}/existing")
+def sample_existing(wo: str):
+    pair = agent.sample_pair(wo)
+    if not pair:
+        raise HTTPException(404, f"Sample {wo} not found")
+    return _existing(pair[1])
+
+
+@router.post("/existing")
+async def upload_existing(invoice: UploadFile = File(...)):
+    return _existing(await _read_upload(invoice, "Invoice"))
+
+
+@router.post("/process")
+async def process_upload(request: Request, invoice: UploadFile = File(...),
+                         work_order: Optional[UploadFile] = File(None), use_ai: bool = Form(True),
+                         user=Depends(get_optional_user)):
+    inv_b = await _read_upload(invoice, "Invoice")
+    wo_b = await _read_upload(work_order, "Work order") if work_order is not None and work_order.filename else None
+    return await agent.process_case(inv_b, invoice.filename or "invoice.pdf", wo_b,
+                                    (work_order.filename if wo_b else None), use_ai=use_ai, actor="upload",
+                                    prepared_by=_who(user), base_url=_base(request))
+
+
+@router.post("/batch")
+async def batch(use_ai: bool = False):
+    result = await agent.run_batch(use_ai=use_ai)
+    if not result["rows"]:
+        raise HTTPException(404, "No sample pairs available (organiser data.zip not found)")
+    _LATEST_OUTCOME["xlsx"] = result["xlsx"]
+    return {"rows": result["rows"], "metrics": result["metrics"], "outcome_url": "/api/invoices/outcome.xlsx"}
+
+
+@router.get("/outcome.xlsx")
+async def outcome_xlsx():
+    """The filled organiser outcome.xlsx. Uses the latest batch run; if none has run yet, runs the 20 samples now
+    (rules only, offline) so the sheet is always one click away."""
+    data = _LATEST_OUTCOME["xlsx"]
+    if data is None:
+        result = await agent.run_batch(use_ai=False)
+        if not result["rows"]:
+            raise HTTPException(404, "No sample pairs available (organiser data.zip not found)")
+        data = _LATEST_OUTCOME["xlsx"] = result["xlsx"]
+    return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": 'attachment; filename="outcome.xlsx"'})
+
+
+@router.get("/cases")
+def cases(status: Optional[str] = None):
+    return repo.list_cases(status)
+
+
+@router.get("/vendors/risk")
+def vendor_risks():
+    return {"vendors": vendor_risk.list_vendor_risks(), "note": vendor_risk.ADVISORY_NOTE}
+
+
+@router.get("/vendors/{vendor_id}/risk")
+def vendor_risk_detail(vendor_id: str):
+    risk = vendor_risk.get_vendor_risk(vendor_id)
+    if risk is None:
+        raise HTTPException(404, "Vendor not found")
+    return risk
+
+
+@router.get("/cases/{case_id}")
+def case(case_id: str):
+    found = repo.get_case(case_id)
+    if not found:
+        raise HTTPException(404, "Case not found")
+    found["vendor_risk"] = vendor_risk.case_vendor_risk(found)
+    return found
+
+
+@router.get("/cases/{case_id}/documents/{doc}/page/{n}.png")
+async def page_png(case_id: str, doc: str, n: int):
+    if doc not in ("invoice", "work_order"):
+        raise HTTPException(404, "Unknown document")
+    key = (case_id, doc, n)
+    if key not in _PNG_CACHE:
+        stored = repo.get_document(case_id, doc)
+        if not stored:
+            raise HTTPException(404, "Document not found")
+        try:
+            _PNG_CACHE[key] = await asyncio.to_thread(render_page_png, stored[1], stored[0], n)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(404, f"Cannot render page {n}") from exc
+    return Response(_PNG_CACHE[key], media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+
+class DecisionIn(BaseModel):
+    action: str
+    classification: Optional[str] = None
+    note: str = ""
+
+
+class SendDraftIn(BaseModel):
+    subject: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=4000)
+
+
+@router.post("/cases/{case_id}/decision")
+def decision(case_id: str, body: DecisionIn, user=Depends(require_roles_if_rbac("company", "admin"))):
+    actor = (user or {}).get("email") or (user or {}).get("sub") or "anonymous"
+    try:
+        return agent.decide_case(case_id, body.action, actor, body.classification, body.note)
+    except agent.CaseError as exc:
+        raise HTTPException(exc.status, exc.message)
+
+
+@router.post("/cases/{case_id}/send-draft")
+def send_draft(case_id: str, body: SendDraftIn, user=Depends(require_roles_if_rbac("company", "admin"))):
+    actor = (user or {}).get("email") or (user or {}).get("sub") or "anonymous"
+    try:
+        return agent.send_draft(case_id, actor, body.subject, body.body)
+    except agent.CaseError as exc:
+        raise HTTPException(exc.status, exc.message)
+
+
+@router.post("/cases/{case_id}/investigate")
+async def investigate(case_id: str, use_ai: bool = True, user=Depends(require_roles_if_rbac("company", "admin"))):
+    """Run the review agent on a case. It only recommends; nothing is approved, paid or changed."""
+    actor = (user or {}).get("email") or (user or {}).get("sub") or "anonymous"
+    result = await review_agent.investigate_case(case_id, actor, use_ai)
+    if result is None:
+        raise HTTPException(404, "Case not found")
+    return result
+
+
+@router.get("/dashboard")
+def dashboard():
+    return agent.dashboard()
+
+
+@router.get("/cost")
+def invoice_cost():
+    return costs.aggregate(repo.list_cases())
+
+
+@router.post("/cases/{case_id}/resubmit-sap")
+def resubmit_sap(case_id: str, user=Depends(require_roles_if_rbac("admin"))):
+    """Demo of idempotent SAP intake: replay the submission; SAP answers DUPLICATE_IGNORED."""
+    actor = (user or {}).get("sub") or "anonymous"
+    try:
+        return agent.resubmit_sap(case_id, actor)
+    except agent.CaseError as exc:
+        raise HTTPException(exc.status, exc.message)
+
+
+@router.get("/audit")
+def audit(case_id: Optional[str] = None, limit: int = 100, user=Depends(require_roles_if_rbac("company", "admin"))):
+    return repo.list_audit(case_id, limit)
+
+
+@router.get("/audit/verify")
+def audit_verify(user=Depends(require_roles_if_rbac("company", "admin"))):
+    return repo.verify_audit()

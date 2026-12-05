@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+testpaths = ["code/test"]
+pythonpath = ["code/src/backend"]
+addopts = "-q -p no:cacheprovider"
