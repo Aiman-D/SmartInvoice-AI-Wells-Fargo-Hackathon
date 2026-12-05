@@ -9,7 +9,6 @@ export function AuthModal({ forceOpen = false }) {
   const {
     authModalOpen,
     setAuthModalOpen,
-    authPrefillEmail,
     setUser,
     mockMode,
     addToast,
@@ -23,13 +22,11 @@ export function AuthModal({ forceOpen = false }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (authPrefillEmail) {
-      setEmail(authPrefillEmail);
+    if (authModalOpen) {
       setPassword('');
-      setMode('login');
       setError('');
     }
-  }, [authPrefillEmail, authModalOpen]);
+  }, [authModalOpen]);
 
   const isOpen = forceOpen || authModalOpen;
 

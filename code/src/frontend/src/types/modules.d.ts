@@ -22,9 +22,6 @@ declare module '../../context/AppContext' {
     label: string;
     portalTitle: string;
     subtitle: string;
-    demoEmail: string;
-    demoName: string;
-    demoOrg: string;
     accent: string;
     homeTab: string;
     allowedTabs: string[];
@@ -47,11 +44,8 @@ declare module '../../context/AppContext' {
     logout: () => void;
     authModalOpen: boolean;
     setAuthModalOpen: (open: boolean) => void;
-    authPrefillEmail: string;
-    openLoginForRole: (roleKey?: string) => void;
     activeRole: 'user' | 'company' | 'admin';
     roleConfig: RoleConfig;
-    switchDemoRole: (roleKey: 'user' | 'company' | 'admin') => Promise<boolean>;
     showLanding: boolean;
     setShowLanding: (show: boolean) => void;
     enterWorkspace: () => void;
@@ -81,7 +75,6 @@ declare module '../../lib/api' {
     login: (payload: { email: string; password: string; mockMode?: boolean }) => Promise<{ access_token: string; user: UserInfo }>;
     register: (payload: { name: string; email: string; password: string; org?: string; mockMode?: boolean }) => Promise<{ access_token: string; user: UserInfo }>;
     me: (opts?: { mockMode?: boolean }) => Promise<UserInfo | null>;
-    demoSwitchRole: (role: string, opts?: { mockMode?: boolean }) => Promise<{ access_token: string | null; user: UserInfo; offline?: boolean }>;
     getUsers: (opts?: { mockMode?: boolean }) => Promise<UserInfo[]>;
     updateUserRole: (email: string, role: string, opts?: { mockMode?: boolean }) => Promise<UserInfo>;
   };
