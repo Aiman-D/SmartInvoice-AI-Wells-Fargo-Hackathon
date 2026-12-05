@@ -1,12 +1,12 @@
 """Mock enterprise systems for UC05: Corrigo work orders, supplier master, contracts, contacts,
 approval matrix, SAP payment requests and a mailbox. All data is synthetic."""
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
 from app.core.security import require_roles_if_rbac
-from app.invoice import agent, reference as ref, repository as repo
+from app.invoice import agent, notifications, reference as ref, repository as repo
 from app.invoice.documents import extract_work_order, load_document
 
 router = APIRouter(prefix="/mock", tags=["Mock integrations"])
@@ -75,16 +75,31 @@ def mailbox():
 
 
 class EmailIn(BaseModel):
-    to: str
-    cc: list = []
+    to: str = ""
+    cc: Union[list[str], str] = []
+    bcc: Union[list[str], str] = []
     subject: str
     body: str
     case_id: Optional[str] = None
 
 
+def _parse_mock_recipients(raw: Union[list[str], str, None], label: str) -> list[str]:
+    try:
+        return notifications.parse_recipients(raw, strict=True)
+    except notifications.NotificationError as exc:
+        raise HTTPException(
+            422,
+            f"Invalid email address in {label} ({exc.message.split(':', 1)[-1].strip()}). "
+            "Use commas or semicolons to separate multiple addresses.",
+        ) from exc
+
+
 @router.post("/email/send")
 def email_send(mail: EmailIn):
-    return repo.add_email(mail.case_id, mail.to, mail.cc, mail.subject, mail.body)
+    to_list = _parse_mock_recipients(mail.to, "To / Vendor email")
+    cc_list = _parse_mock_recipients(mail.cc, "CC")
+    bcc_list = _parse_mock_recipients(mail.bcc, "BCC")
+    return repo.add_email(mail.case_id, ", ".join(to_list), cc_list, mail.subject, mail.body, bcc=bcc_list)
 
 
 class ApprovalIn(BaseModel):
