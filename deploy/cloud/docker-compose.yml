@@ -1,7 +1,7 @@
 # Cloud-style stack: Postgres + scalable app replicas behind nginx + Prometheus + Grafana.
-# Works with no setup, like the local SQLite run: demo logins work and Grafana opens without a login.
+# Works with no setup: fixed demo passwords below. Grafana login: admin / smartinvoice.
 # For a real deployment, override them in a .env file (see .env.example).
-#   docker compose up -d --build          (add --scale app=3 for more replicas)
+#   docker compose up -d --build --scale app=2
 # App: http://localhost:8080   Grafana: http://localhost:3000   Prometheus: http://localhost:9090
 # With a managed database (Neon, Supabase, RDS, Cloud SQL), set DATABASE_URL in .env and drop the postgres service.
 name: smartinvoice-cloud
@@ -25,7 +25,7 @@ services:
     env_file: [{path: .env, required: false}]   # optional: AI keys or overrides
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql://smartinvoice:${POSTGRES_PASSWORD:-smartinvoice}@postgres:5432/smartinvoice}
-      ALLOW_DEMO_ROLE_SWITCH: ${ALLOW_DEMO_ROLE_SWITCH:-true}   # demo logins, same as local
+      ALLOW_DEMO_ROLE_SWITCH: ${ALLOW_DEMO_ROLE_SWITCH:-false}
       JWT_SECRET: ${JWT_SECRET:-smartinvoice-demo-jwt-secret}   # same on every replica
       TRUST_PROXY_HEADERS: "true"   # nginx is the only way in, so its X-Forwarded-For is trusted
     depends_on: {postgres: {condition: service_healthy}}
@@ -53,9 +53,6 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-smartinvoice}
       GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_AUTH_ANONYMOUS_ENABLED: "true"     # open straight to the dashboards (only on this machine)
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/smartinvoice.json
       GF_ANALYTICS_REPORTING_ENABLED: "false"
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
