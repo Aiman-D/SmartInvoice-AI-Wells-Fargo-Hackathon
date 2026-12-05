@@ -282,11 +282,24 @@ The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tessera
 **Cloud (optional).** Set `DATABASE_URL=postgresql://...` and the same image stores every table in Postgres, including BetterAuth's (in its own `better_auth` schema). A ready stack is in [`deploy/cloud`](deploy/cloud/README.md): Postgres, app replicas behind nginx, Prometheus and Grafana.
 
 ```bash
-cd deploy/cloud && cp .env.example .env   # fill in the three secrets
+cd deploy/cloud   # runs with demo defaults; copy .env.example to .env to change them
 docker compose up -d --build --scale app=2
 ```
 
 To use a managed Postgres (Neon, Supabase, RDS, Cloud SQL), put its URL in `DATABASE_URL`; remote hosts get TLS automatically. To check the whole suite against Postgres: `TEST_DATABASE_URL=postgresql://... python3 -m pytest code/test` (each test gets its own schema).
+
+### Database schema
+The full schema, with a one-line note per table, is in [`code/src/backend/schema.sql`](code/src/backend/schema.sql). You never run it by hand: the app creates its tables on startup (`CREATE TABLE IF NOT EXISTS`) and adds any new columns to older databases. A test (`code/test/test_schema_file.py`) fails if a table is added without updating the file.
+
+| Group | Tables | What they hold |
+|---|---|---|
+| Cases | `invoice_cases`, `case_documents`, `file_hashes` | One row per invoice + work order pair. The whole case (fields, 28 checks, trace, decision) is JSON in `data_json`; status, amount, vendor and classification are copied into columns for filtering. The PDFs, and a sha256 of each file to stop the same file being paid twice |
+| Audit and controls | `case_audit`, `vendor_tokens`, `approver_lessons`, `learning_settings` | The hash-chained audit log (each row's hash covers the one before, so an edit breaks the chain), single-use vendor reply links (hash only), approver lessons, and admin settings such as the auto-pay threshold and limit |
+| Integrations | `sap_requests`, `mailbox`, `email_notifications`, `notification_policy` | Mock SAP payment requests with their idempotency key, the demo mailbox, the email ledger (status, retries, no duplicates) and per-event email settings |
+| Scale | `doc_cache`, `job_runs` | Parsed documents keyed by file hash, and batch/bench job history |
+| Platform | `users`, `audit_events`, `rag_docs`, `agent_actions`, `items` | Users and roles (password hashes only), sign-in and role events, Ask AI documents, and starter-kit tables |
+
+Why this shape: a case is read and written as one unit, so it is stored as one JSON document, while the columns that dashboards filter on are kept alongside it. Postgres gets the same tables; `app/services/pg.py` translates the few SQLite-only bits (placeholders, `INSERT OR REPLACE`, autoincrement). BetterAuth's own tables (`user`, `session`, `account`, `verification`) are created by the auth service.
 
 ### Pages
 | URL | Page |
@@ -430,7 +443,7 @@ code/src/backend/app/
 │   ├── reference.py      synthetic master data
 │   ├── payment.py        SAP payment request builder
 │   ├── notifications.py  configurable email policy, SMTP/Resend delivery, preview, retries
-│   ├── repository.py     SQLite storage + audit hash chain + notification ledger
+│   ├── repository.py     SQLite storage + audit hash chain + notification ledger (schema: ../schema.sql)
 │   ├── cache.py · jobs.py · insights.py   scale and automation dial
 │   ├── autopay.py        live auto-pay threshold and limit (admin sets them on the dial)
 │   ├── outcome.py        outcome.xlsx
