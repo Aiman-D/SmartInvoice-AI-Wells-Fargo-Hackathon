@@ -75,6 +75,7 @@ See [Scale and reliability](#scale-and-reliability).
 | **Already processed** | A re-sent invoice file is recognised by its hash, and the existing case is offered instead of a new run | Process invoice |
 | **What would make this pass?** | Re-runs the rules on corrected copies of the invoice: bill the completed quantity, the contract rate, drop unrequested lines. It shows each fix, its clause and the resulting route, and what still needs a person. No AI | Case page |
 | **Policy citations** | Every recommendation cites the AP policy or contract clause it relies on; a citation that wasn't actually retrieved is dropped | Case page, Ask AI |
+| **Approver learning** | When an approver overrides a case, rejects one the system Authorised, or pays a held one, the decision is kept as a lesson. A stricter lesson holds the next matching invoice for a person; looser ones are only shown as precedent. An admin turns it on or off and chooses same vendor only or all vendors | Controls & audit, case page |
 | **Review agent** | Investigates an exception with read-only tools and recommends an action, a supported amount and a draft vendor message. The draft goes through a writer and critic loop: an LLM rewrites it, code checks every number against the case, a critic model grades it, and a failed draft is redone (3 tries) or the plain template is kept. It can't approve or pay | Case page |
 | **Send this draft** | An approver edits and sends the agent's vendor draft; the audit log names who sent it and whether they edited it | Case page |
 | **Role-scoped Ask AI** | A chat assistant over cases and policy. Each fixed, read-only tool checks the user's role on the server, results are PII-redacted, and every answer cites its sources | Ask AI button |
@@ -236,7 +237,7 @@ What happens to one invoice, which part of the code does it, and with what techn
 |:-:|---|---|---|---|
 | 1 | **Upload** | The UI sends the invoice, and optionally the work order. The file type is checked from its first bytes, size limit 10 MB | `api/invoices.py` | FastAPI, python-multipart |
 | 2 | **Cache check** | The same file (by its sha256) is never read twice | `invoice/cache.py` | SQLite + in-memory LRU |
-| 3 | **Read the document** | Text PDFs are read directly with positions. Scans are straightened, cleaned and run through OCR | `invoice/documents.py` | pypdf, pypdfium2, Tesseract (pytesseract), Pillow |
+| 3 | **Read the document** | Text PDFs are read directly with positions. Scans are straightened, cleaned and run through OCR. Each scan also gets a second reading with table borders and ruled lines removed; it is used only when the first reading's billing table does not add up and the second one's does (handwritten forms) | `invoice/documents.py` | pypdf, pypdfium2, Tesseract (pytesseract), Pillow |
 | 3a | **AI vision reader (optional)** | Runs only when the extractor is unsure (field < 85%), or when a confident scan value fails a cross-check. Accepts a value only if it passes format, supplier, work-order and line-maths checks. OCR + AI agreement → 88%, AI-only → 80% (always human-confirmed) | `invoice/vision_reader.py` | Groq `qwen/qwen3.8-27b` (open-weight), Gemini fallback |
 | 4 | **Extract fields** | Supplier, invoice number, WO reference, line items, total, tax, notes. Each has a value, a confidence and its box on the page | `invoice/documents.py` | Regex with OCR-noise tolerance |
 | 5 | **Read the notes** | Works out how many boxes and locks were done, and whether each was maintained, replaced or only inspected. Handles number words, hedging and contradictions | `invoice/quantities.py` | Pure Python rules |
@@ -307,7 +308,7 @@ Workspace pages need a sign-in, and each role only sees its own pages. Sign-up a
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
 | Sign-up and sign-in | BetterAuth (Node, internal only) | Stores and checks passwords; FastAPI issues the role token |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
-| Testing | pytest (offline, LLM mocked), fpdf2 | 362 tests, synthetic bench PDFs |
+| Testing | pytest (offline, LLM mocked), fpdf2 | 373 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |
 
 ## Security
@@ -392,7 +393,7 @@ Full report: [`EVALUATION.md`](EVALUATION.md).
 | Policy grounding and Ask AI | Real-model checks and role restrictions are described in [EVALUATION.md](EVALUATION.md) |
 | Attack it | Five presets caught with AI off; matching completion notes are auto-paid |
 | Hold-out notes written from the FAQ by a second model (4 sets of 60) | Blind sets on first contact, rules only: 66.7% and 56.7%. Now rules only: dev 96.7%, test 91.7%, blind 95.0% and 78.3%; **0** wrongly Authorised on every set. Details in [EVALUATION.md](EVALUATION.md) §19 |
-| Offline tests | 362 passing |
+| Offline tests | 373 passing |
 
 In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role. It is built fresh from the cases processed so far, one row per work order: one invoice gives one row, none gives just the header. It never processes anything itself. Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
 
@@ -427,7 +428,7 @@ code/src/backend/app/
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
-code/test/                     362 offline tests
+code/test/                     373 offline tests
 ```
 
 ## Email notifications
