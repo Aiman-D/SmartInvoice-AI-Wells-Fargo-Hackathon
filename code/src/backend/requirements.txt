@@ -14,3 +14,5 @@ fpdf2==2.9.0
 langgraph==1.2.6
 nemoguardrails==0.25.0
 numpy>=1.26
+psycopg[binary]==3.2.10
+psycopg-pool==3.2.6
