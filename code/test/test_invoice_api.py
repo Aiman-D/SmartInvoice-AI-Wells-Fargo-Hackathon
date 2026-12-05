@@ -367,3 +367,27 @@ def test_outcome_xlsx_after_a_single_invoice(client):
     _process(client, "WO-103-A")
     ws = load_workbook(io.BytesIO(client.get("/api/invoices/outcome.xlsx").content)).active
     assert [ws.cell(r, 1).value for r in (2, 3)] == ["WO-103-A", "WO-105-A"] and ws.cell(2, 6).value in (None, "")
+
+
+def test_outcome_xlsx_leaves_out_cases_waiting_for_approval(client):
+    """An Authorised case a person has not approved yet is not in the outcome file; once approved it is."""
+    from app.invoice import agent, repository as repo
+    r = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false").json()
+    case = repo.get_case(r["id"])
+    case["status"] = "pending_approval"
+    repo.save_case(case)
+    assert all(row["wo"] != "WO-101-A" for row in agent.outcome_rows_from_cases())
+    case["status"] = "approved"
+    repo.save_case(case)
+    assert any(row["wo"] == "WO-101-A" for row in agent.outcome_rows_from_cases())
+
+
+def test_email_defaults_to_demo_mailbox(monkeypatch):
+    from app.core.config import Settings
+    from app.invoice import notifications
+    assert Settings.model_fields["EMAIL_PROVIDER"].default == "mock"
+    monkeypatch.setattr(notifications.settings, "MOCK_MODE", False)
+    monkeypatch.setattr(notifications.settings, "EMAIL_PROVIDER", "")
+    assert notifications.effective_provider() == "mock"
+    monkeypatch.setattr(notifications.settings, "EMAIL_PROVIDER", "unconfigured")
+    assert notifications.effective_provider() == "unconfigured"
