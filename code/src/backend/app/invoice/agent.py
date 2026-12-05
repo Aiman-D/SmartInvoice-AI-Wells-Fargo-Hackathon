@@ -36,6 +36,7 @@ from .outcome import write_outcome_xlsx
 from .payment import build_payment_request
 from . import line_match, text_screen, vision_reader
 from . import costs
+from . import learning
 from .rules import INJECTION_PATTERNS, RULE_VERSION, injection_hit, chk, classify, decide, money, num, run_checks, val
 
 try:  # S3's content-hash cache; same signature as load_document
@@ -772,6 +773,8 @@ def decide_case(case_id: str, action: str, actor: str, classification: Optional[
         case["sap_submission"] = _submit_sap(case, actor)
         case["status"] = "approved"
         _log_override(case, actor, "approve", status, "approved", note)
+        if status == "exception":  # paying a held case teaches a looser precedent (shown, never applied)
+            learning.record(case, actor, case["classification"], "Authorised", note)
         notifications.dispatch_notification(
             "authorised_payment_ready",
             case=case,
@@ -785,6 +788,8 @@ def decide_case(case_id: str, action: str, actor: str, classification: Optional[
     elif action == "reject":
         case["status"] = "rejected"
         _log_override(case, actor, "reject", status, "rejected", note)
+        if case["classification"] == "Authorised":  # refusing what the system authorised: a stricter lesson
+            learning.record(case, actor, "Authorised", "Rejected", note)
     elif action == "override":
         if classification not in CLASSES:
             raise CaseError(400, f"classification must be one of {CLASSES}")
@@ -808,6 +813,7 @@ def decide_case(case_id: str, action: str, actor: str, classification: Optional[
             case["decision"] = {"route": "exception", "auto_submit": False,
                                 "reasons": [f"Classification overridden from {old} to {classification} by {actor}."]}
         _log_override(case, actor, "override", old, classification, note)
+        learning.record(case, actor, old, classification, note)
     else:
         raise CaseError(400, "action must be approve, reject or override")
     return repo.save_case(case)
