@@ -14,8 +14,28 @@ const dbPath = process.env.AUTH_DB_PATH || resolve(here, '../backend/data/auth.d
 const port = Number(process.env.AUTH_PORT || 3001);
 mkdirSync(dirname(dbPath), { recursive: true });
 
+// Cloud: DATABASE_URL (Postgres) puts BetterAuth's tables in their own schema of the app's database.
+// Local and Docker: a SQLite file, as before.
+async function database() {
+  const url = process.env.DATABASE_URL;
+  if (!url) return new DatabaseSync(dbPath);
+  const { default: pg } = await import('pg');
+  const schema = (process.env.AUTH_DB_SCHEMA || 'better_auth').replace(/[^a-z0-9_]/gi, '');
+  const host = new URL(url.replace(/^postgres:/, 'postgresql:')).hostname;
+  const local = ['localhost', '127.0.0.1', '::1', 'postgres', 'db', 'host.docker.internal'].includes(host);
+  const pool = new pg.Pool({
+    connectionString: url.replace(/[?&]sslmode=[^&]*/, ''),
+    ssl: local ? false : { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' },
+    max: Number(process.env.AUTH_DB_POOL_MAX || 5),
+    options: `-c search_path=${schema} -c statement_timeout=15000`,
+  });
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+  console.log(`auth service using Postgres (${host}, schema ${schema})`);
+  return pool;
+}
+
 const auth = betterAuth({
-  database: new DatabaseSync(dbPath),
+  database: await database(),
   baseURL: `http://127.0.0.1:${port}`,
   // Only signs BetterAuth's own cookies, which are not used here; password hashes do not depend on it.
   secret: process.env.BETTER_AUTH_SECRET || randomBytes(32).toString('hex'),
