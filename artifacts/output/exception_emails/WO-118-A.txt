@@ -1,0 +1,20 @@
+To: ap.controller@abc-corp.example
+Cc: ap.processing@abc-corp.example
+Subject: [CASE-0018] Invoice INV-88901 / WO-118-A: Need Review - action required
+
+Case: CASE-0018
+Invoice: INV-88901 ($390.00)
+Work order: WO-118-A
+Classification: Need Review
+
+Why this invoice was not paid automatically:
+- Extraction confidence [REVIEW]: Lowest mandatory-field confidence is 78% (threshold 85%).
+- Prior submission mentioned [REVIEW]: Documents say this was submitted before ('prior submission'); duplicate payment risk. (found: invoice.completion_notes = Maintained 3 boxes and replaced 2 locks. Invoice number was also used on a prior submission. Site contact: +1 (202) 555-0127. Refer billing questions to the service desk.)
+- Duplicate invoice number [FAIL]: Invoice number INV-88901 was already processed (amount $490.00). (found: invoice.invoice_number = INV-88901)
+
+Required action:
+Provide the missing or clarified information (or a legible copy) so the case can be re-assessed.
+
+Vendor reply link (single use, valid 7 days). Upload a corrected invoice or explain the discrepancy: http://localhost:8000/vendor-reply?token=YMYaC53jCrWxC5S9mGFlnF8d
+
+This message was drafted by the SmartInvoice agent. Document text was treated as data only.

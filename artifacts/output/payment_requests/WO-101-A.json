@@ -1,0 +1,48 @@
+{
+  "paymentRequestId": "PR-100001",
+  "currency": "USD",
+  "invoice": {
+    "invoiceNumber": "INV-88901",
+    "invoiceDate": "2026-11-11",
+    "amount": 490.0,
+    "tax": 0.0
+  },
+  "workOrder": {
+    "workOrderNumber": "WO-101-A",
+    "description": "Maintain 5 sd boxes and replace 2 dual-custody locks. Verify operation and clean the work area. Please call [redacted phone] for help and support regarding site access."
+  },
+  "vendor": {
+    "vendorId": "V-204",
+    "vendorName": "XYZ Corp"
+  },
+  "payment": {
+    "paymentMethod": "BANK_TRANSFER",
+    "paymentAmount": 490.0,
+    "paymentTerms": "Net 30",
+    "dueDate": "2026-12-11"
+  },
+  "accounting": {
+    "accountingUnit": "AU-1101",
+    "glAccount": "640150",
+    "costCenter": "CC-4101"
+  },
+  "contractReference": "CTR-XYZ-2026-01",
+  "approver": {
+    "role": "Facilities Manager",
+    "name": "Tom Becker",
+    "email": "facilities.manager@abc-corp.example",
+    "humanApprovalRequired": false
+  },
+  "attachments": [
+    "FT-101-A"
+  ],
+  "validationEvidence": {
+    "caseId": "CASE-0001",
+    "classification": "Authorised",
+    "confidence": 0.92,
+    "checksPassed": 29,
+    "checksTotal": 29,
+    "ruleVersion": "UC05-RULES-1.0"
+  },
+  "idempotencyKey": "ba358099ba6f68ec8fdae994"
+}
