@@ -16,14 +16,28 @@ import { EvaluationPage } from './pages/EvaluationPage';
 import { ScalePage } from './pages/ScalePage';
 import { AutomationDialPage } from './pages/AutomationDialPage';
 import { ControlsAuditPage } from './pages/ControlsAuditPage';
+import LandingPage from './pages/LandingPage';
 
 export default function App() {
-  const { activeTab, domainConfig, user, activeRole } = useApp();
+  const { activeTab, domainConfig, user, activeRole, showLanding } = useApp();
   const mustLogin = FEATURES.AUTH && FEATURES.REQUIRE_LOGIN && !user;
 
   useEffect(() => {
-    if (domainConfig?.appName) document.title = domainConfig.appName;
-  }, [domainConfig?.appName]);
+    if (showLanding || mustLogin) {
+      document.title = 'SmartInvoice AI — Intelligent Invoice Validation & Payment Automation';
+    } else if (domainConfig?.appName) {
+      document.title = domainConfig.appName;
+    }
+  }, [domainConfig?.appName, showLanding, mustLogin]);
+
+  if (showLanding || mustLogin) {
+    return (
+      <>
+        <LandingPage />
+        <ToastContainer />
+      </>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-canvas text-ink">

@@ -4,7 +4,7 @@ import { DOMAIN_PRESETS, DEFAULT_PRESET_KEY } from '../config/domainConfig';
 import { FEATURES } from '../config/features';
 import { ROLES, DEFAULT_ROLE } from '../config/roleConfig';
 
-const AppContext = createContext(null);
+const AppContext = createContext(/** @type {any} */ (null));
 
 export function AppProvider({ children }) {
   const [mockMode, setMockMode] = useState(
@@ -27,8 +27,9 @@ export function AppProvider({ children }) {
   const [activeTab, setActiveTab] = useState(
     FEATURES.RBAC_VIEWS ? ROLES[DEFAULT_ROLE].homeTab : 'invoice-dashboard'
   );
+  const [showLanding, setShowLanding] = useState(true);
 
-  // Auth User State (null until verified via /auth/me, /auth/login, or /auth/demo-switch)
+  // Auth User State (null until verified via /auth/me, /auth/login, or /auth/register)
   const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authPrefillEmail, setAuthPrefillEmail] = useState('');
@@ -75,36 +76,28 @@ export function AppProvider({ children }) {
     return () => clearInterval(timer);
   }, [checkHealth]);
 
-  // On startup: restore real JWT session via /auth/me, or auto-acquire default dev role ONLY if server allows it
+  // On startup: restore real JWT session via /auth/me; never auto-login without credentials
   useEffect(() => {
     if (!FEATURES.AUTH) return;
     let active = true;
 
     const initSession = async () => {
-      if (getAuthToken()) {
-        try {
-          const existing = await api.me({ mockMode });
-          if (active && existing) {
-            setUser(existing);
-            if (ROLES[existing.role]) {
-              setActiveRole(existing.role);
-              if (FEATURES.RBAC_VIEWS) setActiveTab(ROLES[existing.role].homeTab);
-            }
-            return;
-          }
-        } catch {
-          setAuthToken('');
-        }
+      if (!getAuthToken()) {
+        if (active) setUser(null);
+        return;
       }
-
       try {
-        const res = await api.demoSwitchRole(DEFAULT_ROLE, { mockMode });
-        if (active && res?.user) {
-          setUser(res.user);
-          setActiveRole(res.user.role);
+        const existing = await api.me({ mockMode });
+        if (active && existing) {
+          setUser(existing);
+          setShowLanding(false); // a returning, signed-in user goes straight to the workspace
+          if (ROLES[existing.role]) {
+            setActiveRole(existing.role);
+            if (FEATURES.RBAC_VIEWS) setActiveTab(ROLES[existing.role].homeTab);
+          }
         }
       } catch {
-        // ALLOW_DEMO_ROLE_SWITCH=false on production server: stay unauthenticated cleanly until login
+        setAuthToken('');
         if (active) setUser(null);
       }
     };
@@ -128,7 +121,7 @@ export function AppProvider({ children }) {
       try {
         const res = await api.demoSwitchRole(nextRole, { mockMode });
         const nextUser = res?.user;
-        if (!nextUser) return;
+        if (!nextUser) return false;
         setUser(nextUser);
         setActiveRole(nextRole);
         if (FEATURES.RBAC_VIEWS) {
@@ -140,6 +133,7 @@ export function AppProvider({ children }) {
             : `Switched to ${ROLES[nextRole].portalTitle} (${nextUser.email})`,
           'info'
         );
+        return true;
       } catch (e) {
         if (e?.status === 403 || e?.status === 401) {
           addToast(
@@ -150,6 +144,7 @@ export function AppProvider({ children }) {
         } else {
           addToast(`Role switch failed: ${e?.message || 'Unknown error'}`, 'error');
         }
+        return false;
       }
     },
     [mockMode, addToast, openLoginForRole]
@@ -168,8 +163,17 @@ export function AppProvider({ children }) {
   const logout = useCallback(() => {
     setAuthToken('');
     setUser(null);
+    setShowLanding(true);
     addToast('Signed out', 'info');
   }, [addToast]);
+
+  const enterWorkspace = useCallback(() => {
+    setShowLanding(false);
+  }, []);
+
+  const exitToLanding = useCallback(() => {
+    setShowLanding(true);
+  }, []);
 
   const toggleMockMode = useCallback(() => {
     setMockMode((prev) => {
@@ -208,6 +212,10 @@ export function AppProvider({ children }) {
         activeRole,
         roleConfig,
         switchDemoRole,
+        showLanding,
+        setShowLanding,
+        enterWorkspace,
+        exitToLanding,
       }}
     >
       {children}
