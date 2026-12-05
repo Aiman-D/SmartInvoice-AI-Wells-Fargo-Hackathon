@@ -111,8 +111,8 @@ async def batch(use_ai: bool = False):
 
 
 @router.post("/reset")
-def reset_cases(user=Depends(require_roles_if_rbac("admin"))):
-    """Admin only: clear all cases (demo reset). The audit log is kept and records who cleared what."""
+def reset_cases(user=Depends(require_roles_if_rbac("user", "company", "admin"))):
+    """Reset demo: any signed-in role can clear all cases. The audit log is kept and records who cleared what."""
     n = repo.clear_cases()
     actor = (user.get("email") if isinstance(user, dict) else None) or "admin"
     repo.audit_append(None, actor, "cases_cleared", {"cases": n})
@@ -136,14 +136,9 @@ def guardrails_status():
 
 @router.get("/outcome.xlsx")
 async def outcome_xlsx():
-    """The filled organiser outcome.xlsx, built fresh from every case processed so far (one row per work order),
-    so it can be downloaded after a single invoice. With no cases yet, the 20 samples are run first (rules only)."""
+    """The filled organiser outcome.xlsx, built fresh from the cases processed so far (one row per work order).
+    It never processes anything itself: one processed invoice gives one row, none gives just the header."""
     data = agent.outcome_xlsx_from_cases()
-    if data is None:
-        result = await agent.run_batch(use_ai=False)
-        if not result["rows"]:
-            raise HTTPException(404, "No cases yet and no sample pairs available (organiser data.zip not found)")
-        data = agent.outcome_xlsx_from_cases() or result["xlsx"]
     return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": 'attachment; filename="outcome.xlsx"'})
 
