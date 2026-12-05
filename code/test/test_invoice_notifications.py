@@ -333,3 +333,19 @@ def test_preview_test_vs_live_and_rbac_and_policy_toggle(client, monkeypatch):
     assert upd.status_code == 200 and upd.json()["enabled"] is False
     c_auth = _upload_synthetic(client, "valid", seed=401)
     assert repo.list_notifications(case_id=c_auth["id"]) == []
+
+
+def test_manual_preview_and_test_send_work_in_demo_mailbox(client, monkeypatch):
+    """With no recipients configured, the Preview & send panel uses a demo contact instead of refusing."""
+    from app.invoice import notifications
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "mock")
+    monkeypatch.setattr(settings, "EMAIL_TEST_RECIPIENT", "")
+    for attr in ("EMAIL_RECIPIENTS_FINANCE", "EMAIL_RECIPIENTS_APPROVERS", "EMAIL_RECIPIENTS_REVIEWERS"):
+        monkeypatch.setattr(settings, attr, "")
+    for event in notifications.EVENTS:
+        p = notifications.preview_notification(event, is_test=True)
+        assert p["intended_recipients"] and p["ready_to_send"], (event, p["configuration_issues"])
+        assert all(r.endswith(".example") for r in p["intended_recipients"])
+    r = client.post("/api/notifications/test", json={"event_type": "authorised_payment_ready"},
+                    headers=_headers(client, "company"))
+    assert r.status_code == 200 and r.json()["status"] == "sent"
