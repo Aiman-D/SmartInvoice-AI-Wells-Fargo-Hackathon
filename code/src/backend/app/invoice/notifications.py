@@ -183,6 +183,22 @@ def configured_test_recipients() -> list[str]:
     return out
 
 
+# Demo mailbox only: who gets each event when nothing is configured (synthetic .example contacts).
+_MOCK_DEFAULT_ROLE = {
+    "human_review_required": "Facilities Manager",
+    "discrepancy_or_missing_info": "Facilities Coordinator",
+    "authorised_payment_ready": "AP Processor",
+    "processing_failed": "AP Processor",
+    "review_agent_draft": "AP Processor",
+}
+
+
+def _mock_default_recipients(event_type: str) -> list[str]:
+    from .reference import contacts_for
+    found = contacts_for(_MOCK_DEFAULT_ROLE.get(event_type, "AP Processor")) or contacts_for("AP Processor")
+    return [found[0]["email"]] if found else []
+
+
 def resolve_recipients(event_type: str, fallback_mock: Optional[list[str]] = None,
                        preferred_attr: Optional[str] = None) -> tuple[list[str], str]:
     """Return (recipients, source) using configured policy/env recipients only in live mode.
@@ -194,8 +210,8 @@ def resolve_recipients(event_type: str, fallback_mock: Optional[list[str]] = Non
             return pref, "configured"
     if pol["recipients"]:
         return list(pol["recipients"]), "configured"
-    if effective_provider() == "mock" and fallback_mock:
-        valid_mock = [a for a in parse_recipients(fallback_mock) if a]
+    if effective_provider() == "mock":
+        valid_mock = [a for a in parse_recipients(fallback_mock or _mock_default_recipients(event_type)) if a]
         if valid_mock:
             return valid_mock, "mock_synthetic"
     return [], "missing"
