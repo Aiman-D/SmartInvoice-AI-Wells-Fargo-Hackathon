@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any, Awaitable, Callable, Optional
 
-from app.services import ai_service
+from app.services import ai_service, nemo_rails
 from app.services.guardrails import inspect_and_sanitize
 
 from .rules import chk, val
@@ -62,7 +62,10 @@ async def match_lines(wo: dict, inv: dict, use_ai: bool, generate: Optional[Gene
         return report, None
     prompt = "\n".join(f'<line i="{i}">{g["sanitized_text"][:160]}</line>' for i, g in enumerate(guard))
     try:
-        raw = await (generate or _llm)(prompt, SYSTEM)
+        raw = await nemo_rails.guarded("\n".join(texts), lambda: (generate or _llm)(prompt, SYSTEM), "line matcher")
+        if raw is None:
+            report["note"] = "A NeMo guardrail blocked the model call or its answer; unmatched lines stay OTHER."
+            return report, None
         found = {int(m.get("i", -1)): m for m in ai_service._extract_json(raw).get("matches", [])
                  if isinstance(m, dict) and str(m.get("i", "")).lstrip("-").isdigit()}
     except Exception as exc:  # noqa: BLE001 - keep today's behaviour on any model problem

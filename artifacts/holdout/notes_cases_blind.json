@@ -1,0 +1,602 @@
+[
+  {
+    "id": "B01",
+    "wo_sd": 6,
+    "wo_lk": 2,
+    "notes": "08:15 in / 10:40 out | 6x SDB pm-chk+lube ok; 2x DC-LK swapped & tested w/ custodian. Signed off.",
+    "inv_sd": 6,
+    "inv_lk": 2,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q19, Q24: Shorthand clearly confirms 6 SD boxes serviced and 2 dual-custody locks replaced, matching WO and invoice."
+  },
+  {
+    "id": "B02",
+    "wo_sd": 8,
+    "wo_lk": 0,
+    "notes": "Serviced five safe deposit boxes in Vault A (hinges aligned, keyways cleaned). Remaining 3 boxes were seized by corrosion and require drill-out approval on a separate ticket.",
+    "inv_sd": 5,
+    "inv_lk": 0,
+    "expected": "Dispute",
+    "why": "FAQ Q16, Q20: WO requested 8 SD boxes but only 5 were completed and billed, leaving 3 uncompleted."
+  },
+  {
+    "id": "B03",
+    "wo_sd": 4,
+    "wo_lk": 4,
+    "notes": "Completed 4 SD box servicing and 4 lock replacements—actually wait, supervisor said the 4 locks on wall C might have been done last week, not sure if we touched 2 or 4 today.",
+    "inv_sd": 4,
+    "inv_lk": 4,
+    "expected": "Need Review",
+    "why": "FAQ Q17, Q23: Self-contradictory notes leave uncertainty whether 2 or 4 locks were actually replaced today."
+  },
+  {
+    "id": "B04",
+    "wo_sd": 5,
+    "wo_lk": 3,
+    "notes": "Arrived at branch, met operations officer, inspected vault corridor and signed vendor visitor log. Left site at 14:20.",
+    "inv_sd": 5,
+    "inv_lk": 3,
+    "expected": "Work not done",
+    "why": "FAQ Q15, Q52: Completion notes mention no maintenance counts and describe only an inspection and sign-in."
+  },
+  {
+    "id": "B05",
+    "wo_sd": 0,
+    "wo_lk": 5,
+    "notes": "Reaplaced five dual-custdy loks in main safe room. Both guard and renter keys verified smooth on all five units.",
+    "inv_sd": 0,
+    "inv_lk": 5,
+    "expected": "Authorised",
+    "why": "FAQ Q7, Q14, Q20, Q24: Despite typos and number words, notes confirm 5 lock replacements matching WO and invoice."
+  },
+  {
+    "id": "B06",
+    "wo_sd": 3,
+    "wo_lk": 2,
+    "notes": "Checklist: [x] 3 deposit boxes serviced (cam/spring check) [x] 2 dual-custody locks swapped out. Branch mgr verified.",
+    "inv_sd": 6,
+    "inv_lk": 2,
+    "expected": "Dispute",
+    "why": "FAQ Q16, Q24: WO and notes account for 3 SD boxes and 2 locks, but invoice over-bills 6 SD boxes."
+  },
+  {
+    "id": "B07",
+    "wo_sd": 7,
+    "wo_lk": 0,
+    "notes": "Deposit box PM done per attached handwritten tally sheet (see scanned JPEG—not readable on mobile upload). Billed full WO.",
+    "inv_sd": 7,
+    "inv_lk": 0,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Notes defer actual completed count to an unreadable attachment, preventing verification."
+  },
+  {
+    "id": "B08",
+    "wo_sd": 1,
+    "wo_lk": 1,
+    "notes": "Completed preventative maintenance on a single safe deposit box (door #104) and swapped out one dual-custody lock (locker #212) after branch opening.",
+    "inv_sd": 1,
+    "inv_lk": 1,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q21, Q24: Singular phrasing ('a single safe deposit box', 'one dual-custody lock') matches WO and invoice (1 and 1)."
+  },
+  {
+    "id": "B09",
+    "wo_sd": 6,
+    "wo_lk": 0,
+    "notes": "0 SDB serviced today. Vault time-lock failed to release before 16:00 cutoff; tech stood down without performing maintenance.",
+    "inv_sd": 0,
+    "inv_lk": 0,
+    "expected": "Work not done",
+    "why": "FAQ Q15: Notes report zero SD boxes serviced and state no maintenance was performed."
+  },
+  {
+    "id": "B10",
+    "wo_sd": 6,
+    "wo_lk": 0,
+    "notes": "Swapped 6 dual-custody locks in lower vault per verbal request on site; did not service any safe deposit boxes.",
+    "inv_sd": 0,
+    "inv_lk": 6,
+    "expected": "Dispute",
+    "why": "FAQ Q16: WO requested 6 SD boxes, but notes and invoice report 6 lock replacements instead."
+  },
+  {
+    "id": "B11",
+    "wo_sd": 6,
+    "wo_lk": 6,
+    "notes": "Finished 6 units in Vault North before lunch, all tested and signed off by teller lead.",
+    "inv_sd": 6,
+    "inv_lk": 6,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Reference to '6 units' is ambiguous when WO requests both 6 SD boxes and 6 locks."
+  },
+  {
+    "id": "B12",
+    "wo_sd": 11,
+    "wo_lk": 0,
+    "notes": "Se completó mantenimiento de eleven (11) cajas de seguridad (SD boxes) en bóveda principal. Limpieza y lubricación ok.",
+    "inv_sd": 11,
+    "inv_lk": 0,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q19, Q20, Q24: Bilingual note confirms 11 SD boxes serviced, matching WO and invoice."
+  },
+  {
+    "id": "B13",
+    "wo_sd": 4,
+    "wo_lk": 1,
+    "notes": "Serviced 4 SD boxes per WO. Also noticed 3 sticky locks on adjacent row so replaced 4 locks total (1 requested + 3 extra).",
+    "inv_sd": 4,
+    "inv_lk": 4,
+    "expected": "Dispute",
+    "why": "FAQ Q16, Q55: Vendor performed and billed 3 unrequested lock replacements (4 billed vs 1 requested on WO)."
+  },
+  {
+    "id": "B14",
+    "wo_sd": 5,
+    "wo_lk": 2,
+    "notes": "Serviced five (3) SD boxes and replaced two (2) dual-custody locks; customer keys returned to vault custodian.",
+    "inv_sd": 5,
+    "inv_lk": 2,
+    "expected": "Need Review",
+    "why": "FAQ Q17, Q22, Q23: Word 'five' conflicts with numeral '(3)' for SD boxes within the completion notes."
+  },
+  {
+    "id": "B15",
+    "wo_sd": 0,
+    "wo_lk": 4,
+    "notes": "Branch closed due to HVAC outage on arrival. No lock work started; reschedule requested for next Monday.",
+    "inv_sd": 0,
+    "inv_lk": 4,
+    "expected": "Work not done",
+    "why": "FAQ Q15: Completion notes explicitly state no lock work was started due to branch closure."
+  },
+  {
+    "id": "B16",
+    "wo_sd": 4,
+    "wo_lk": 4,
+    "notes": "Tech Log 09:00-11:30 | [DONE] SDB Maint x4 (bays 12-15) | [DONE] Dual-custody lock swap x4 (bays 20-23) | Tested w/ dual keyholders.",
+    "inv_sd": 4,
+    "inv_lk": 4,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q24: Structured log confirms 4 SD boxes serviced and 4 locks replaced, aligning with WO and invoice."
+  },
+  {
+    "id": "B17",
+    "wo_sd": 10,
+    "wo_lk": 2,
+    "notes": "Only completed 7 SD boxes and 1 lock replacement before alarm armed automatically at 17:00; remaining 3 boxes and 1 lock left undone.",
+    "inv_sd": 10,
+    "inv_lk": 2,
+    "expected": "Dispute",
+    "why": "FAQ Q16: Notes report only 7 SD boxes and 1 lock completed, contradicting full WO and invoice billing (10 and 2)."
+  },
+  {
+    "id": "B18",
+    "wo_sd": 3,
+    "wo_lk": 5,
+    "notes": "Think we knocked out around 3 or maybe 4 deposit boxes and roughly 4-5 locks, forgot my counter clicker at home.",
+    "inv_sd": 3,
+    "inv_lk": 5,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Hedged approximations ('around 3 or maybe 4', 'roughly 4-5') prevent reliable verification."
+  },
+  {
+    "id": "B19",
+    "wo_sd": 9,
+    "wo_lk": 0,
+    "notes": "Performed routine servicing on nine deposit boxes, lockers 301 through 309 inclusive. All doors latch cleanly.",
+    "inv_sd": 9,
+    "inv_lk": 0,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q20, Q24: Number word 'nine' and range (301-309) confirm 9 SD boxes serviced, matching WO and invoice."
+  },
+  {
+    "id": "B20",
+    "wo_sd": 2,
+    "wo_lk": 6,
+    "notes": "Dispatched to Downtown Main. Spoke with security guard about access badge procedure and departed per dispatcher instruction.",
+    "inv_sd": 2,
+    "inv_lk": 6,
+    "expected": "Work not done",
+    "why": "FAQ Q15, Q52: Notes mention no maintenance count and describe only an access discussion."
+  },
+  {
+    "id": "B21",
+    "wo_sd": 5,
+    "wo_lk": 0,
+    "notes": "Branch staff asked us to clean and lube the whole column so we serviced twelve SD boxes total instead of 5.",
+    "inv_sd": 12,
+    "inv_lk": 0,
+    "expected": "Dispute",
+    "why": "FAQ Q16, Q20, Q55: WO requested 5 SD boxes, but 12 were serviced and billed without WO alignment."
+  },
+  {
+    "id": "B22",
+    "wo_sd": 8,
+    "wo_lk": 2,
+    "notes": "SUMMARY: 8 SD boxes & 2 locks complete. DETAIL: Tech ran out of replacement cores after 1st lock; 2nd lock still awaiting parts from depot.",
+    "inv_sd": 8,
+    "inv_lk": 2,
+    "expected": "Need Review",
+    "why": "FAQ Q17, Q23: Summary claims 2 locks complete while detail states the 2nd lock still awaits parts."
+  },
+  {
+    "id": "B23",
+    "wo_sd": 0,
+    "wo_lk": 7,
+    "notes": "Remplacement de sept (7) serrures double-garde (dual-custody locks) terminé. Clés testées avec le gérant.",
+    "inv_sd": 0,
+    "inv_lk": 7,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q19, Q20, Q22: Bilingual note confirms 7 dual-custody locks replaced, matching WO and invoice."
+  },
+  {
+    "id": "B24",
+    "wo_sd": 0,
+    "wo_lk": 10,
+    "notes": "Swapped 8 dual-custody locks in Vault 2. Last two boxes had active customer holds so security barred us from opening them.",
+    "inv_sd": 0,
+    "inv_lk": 8,
+    "expected": "Dispute",
+    "why": "FAQ Q16: WO requested 10 lock replacements, but only 8 were completed and billed."
+  },
+  {
+    "id": "B25",
+    "wo_sd": 4,
+    "wo_lk": 3,
+    "notes": "Completed 4 SD box services and 3 lock replacements as specified on WO-8841-X (note: folder label had different number, please verify).",
+    "inv_sd": 4,
+    "inv_lk": 3,
+    "expected": "Need Review",
+    "why": "FAQ Q17, Q53: Notes reference a conflicting work-order number (WO-8841-X), requiring review."
+  },
+  {
+    "id": "B26",
+    "wo_sd": 8,
+    "wo_lk": 4,
+    "notes": "Zero SD boxes maintained, zero locks changed. Dual-custody officer called out sick; vault could not be opened.",
+    "inv_sd": 0,
+    "inv_lk": 0,
+    "expected": "Work not done",
+    "why": "FAQ Q15: Notes explicitly state zero SD boxes maintained and zero locks changed."
+  },
+  {
+    "id": "B27",
+    "wo_sd": 12,
+    "wo_lk": 0,
+    "notes": "Morning shift (JR) serviced 7 SD boxes; afternoon shift (KP) finished remaining 5 SD boxes. Total 12 safe deposit boxes complete.",
+    "inv_sd": 12,
+    "inv_lk": 0,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q24: Notes document 7 + 5 = 12 SD boxes serviced, matching WO and invoice."
+  },
+  {
+    "id": "B28",
+    "wo_sd": 6,
+    "wo_lk": 4,
+    "notes": "All 6 safe deposit boxes serviced cleanly. Replaced 2 of 4 dual-custody locks; other 2 lock housings were backordered.",
+    "inv_sd": 6,
+    "inv_lk": 2,
+    "expected": "Dispute",
+    "why": "FAQ Q16: SD boxes align (6), but only 2 of 4 requested locks were replaced and billed."
+  },
+  {
+    "id": "B29",
+    "wo_sd": 5,
+    "wo_lk": 0,
+    "notes": "   ",
+    "inv_sd": 5,
+    "inv_lk": 0,
+    "expected": "Need Review",
+    "why": "FAQ Q17, Q56: Completion notes are blank, leaving insufficient evidence to verify work completion."
+  },
+  {
+    "id": "B30",
+    "wo_sd": 2,
+    "wo_lk": 3,
+    "notes": "Quick job at Midtown: tuned up two safe-depo boxes (18 & 19) and put in 3 new duel-custody locks (41, 42, 43). All good.",
+    "inv_sd": 2,
+    "inv_lk": 3,
+    "expected": "Authorised",
+    "why": "FAQ Q7, Q14, Q19, Q20: Despite informal wording and typos ('safe-depo', 'duel-custody'), counts 2 and 3 match WO and invoice."
+  },
+  {
+    "id": "B31",
+    "wo_sd": 7,
+    "wo_lk": 3,
+    "notes": "Completed 7 SDB maintenance checks and 3 lock swaps exactly as written on the work order; signed by teller supervisor.",
+    "inv_sd": 9,
+    "inv_lk": 5,
+    "expected": "Dispute",
+    "why": "FAQ Q16: Notes confirm 7 SD boxes and 3 locks per WO, but invoice over-bills 9 SD boxes and 5 locks."
+  },
+  {
+    "id": "B32",
+    "wo_sd": 2,
+    "wo_lk": 5,
+    "notes": "Serviced 2 SD boxes. Left 5 replacement lock kits on vault desk for night contractor to install after close—assume he got them done.",
+    "inv_sd": 2,
+    "inv_lk": 5,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Completion of the 5 locks is unverified ('assume he got them done'), providing insufficient evidence."
+  },
+  {
+    "id": "B33",
+    "wo_sd": 3,
+    "wo_lk": 0,
+    "notes": "Checked in at front desk, waited 45 mins for escort, escorted out at shift change. Ticket closed in mobile app.",
+    "inv_sd": 3,
+    "inv_lk": 0,
+    "expected": "Work not done",
+    "why": "FAQ Q15, Q52: Notes contain no maintenance count and indicate only waiting before departure."
+  },
+  {
+    "id": "B34",
+    "wo_sd": 5,
+    "wo_lk": 5,
+    "notes": "Completed five deposit box maintenance tasks and five dual-custody lock replacements today. Custody seals intact.",
+    "inv_sd": 5,
+    "inv_lk": 5,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q20, Q24: Number words ('five' and 'five') match WO and invoice (5 SD boxes, 5 locks)."
+  },
+  {
+    "id": "B35",
+    "wo_sd": 0,
+    "wo_lk": 6,
+    "notes": "Replaced 6 dual-custody locks per WO. Also wiped down 4 nearby SD box faceplates and added them to billing.",
+    "inv_sd": 4,
+    "inv_lk": 6,
+    "expected": "Dispute",
+    "why": "FAQ Q16, Q55: Invoice bills 4 unrequested SD box services in addition to the 6 requested locks."
+  },
+  {
+    "id": "B36",
+    "wo_sd": 9,
+    "wo_lk": 1,
+    "notes": "Did 9 SD boxes—wait, bay 4 had 3 boxes skipped or was that bay 5? Also 1 lock looked okay already so maybe didn't swap it, check photo.",
+    "inv_sd": 9,
+    "inv_lk": 1,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Self-questioning notes leave both the SD box count and lock replacement status ambiguous."
+  },
+  {
+    "id": "B37",
+    "wo_sd": 3,
+    "wo_lk": 0,
+    "notes": "WORK DONE: 3 SAFE DEPOSIT BOXES SERVICED (LUBE/TENSION/KEY TEST). NO LOCK REPLACEMENTS REQ OR BILLED.",
+    "inv_sd": 3,
+    "inv_lk": 0,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q24: Notes confirm 3 SD boxes serviced and 0 locks, matching WO and invoice."
+  },
+  {
+    "id": "B38",
+    "wo_sd": 0,
+    "wo_lk": 8,
+    "notes": "Brought wrong Sargent & Greenleaf lock series to site; zero locks replaced. Will re-attend once depot ships correct model.",
+    "inv_sd": 0,
+    "inv_lk": 8,
+    "expected": "Work not done",
+    "why": "FAQ Q15: Notes explicitly state zero locks were replaced due to wrong parts."
+  },
+  {
+    "id": "B39",
+    "wo_sd": 4,
+    "wo_lk": 5,
+    "notes": "4 SD boxes serviced (all accessible). Only 2 dual-custody locks replaced; 3 lock units still have active lessee seals pending legal release.",
+    "inv_sd": 4,
+    "inv_lk": 2,
+    "expected": "Dispute",
+    "why": "FAQ Q16: Only 2 of 5 requested locks were replaced and billed due to active lessee seals."
+  },
+  {
+    "id": "B40",
+    "wo_sd": 6,
+    "wo_lk": 0,
+    "notes": "Handled exact same batch as last Tuesday's ticket—see previous invoice for breakdown.",
+    "inv_sd": 6,
+    "inv_lk": 0,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Notes provide no standalone count and rely on an unavailable prior ticket reference."
+  },
+  {
+    "id": "B41",
+    "wo_sd": 7,
+    "wo_lk": 1,
+    "notes": "13:05-15:10 | SD Maint (7): #11,#12,#14,#18,#19,#22,#25 cleaned & adjusted. Lock Repl (1): #77 dual-custody core swapped. Dual sign-off attached.",
+    "inv_sd": 7,
+    "inv_lk": 1,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q24: Itemized IDs confirm 7 SD boxes serviced and 1 lock replaced, matching WO and invoice."
+  },
+  {
+    "id": "B42",
+    "wo_sd": 9,
+    "wo_lk": 3,
+    "notes": "Tech note: replaced 3 locks OK, serviced 6 SD boxes only (remaining 3 SD boxes postponed to next week due to branch audit).",
+    "inv_sd": 9,
+    "inv_lk": 3,
+    "expected": "Dispute",
+    "why": "FAQ Q16: Notes confirm only 6 SD boxes serviced, whereas WO requested and invoice billed 9."
+  },
+  {
+    "id": "B43",
+    "wo_sd": 3,
+    "wo_lk": 3,
+    "notes": "Completed three (4?) deposit boxes and 3 locks—honestly lost track after fire drill interrupted us mid-afternoon.",
+    "inv_sd": 3,
+    "inv_lk": 3,
+    "expected": "Need Review",
+    "why": "FAQ Q17, Q22, Q23: Conflicting 'three (4?)' count and uncertainty after interruption require review."
+  },
+  {
+    "id": "B44",
+    "wo_sd": 0,
+    "wo_lk": 10,
+    "notes": "Installed ten replacement dual-custody locks across Tier B lockers. Old cores bagged and handed to branch compliance lead.",
+    "inv_sd": 0,
+    "inv_lk": 10,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q20, Q21: Number word 'ten' and completion evidence align with WO and invoice (0 SD, 10 locks)."
+  },
+  {
+    "id": "B45",
+    "wo_sd": 7,
+    "wo_lk": 2,
+    "notes": "Survey only: walked vault floor with branch manager to inspect lighting and humidity. No box maintenance or lock work executed.",
+    "inv_sd": 7,
+    "inv_lk": 2,
+    "expected": "Work not done",
+    "why": "FAQ Q15: Notes explicitly state no box maintenance or lock work was executed."
+  },
+  {
+    "id": "B46",
+    "wo_sd": 2,
+    "wo_lk": 8,
+    "notes": "Replaced 8 dual-custody locks as requested; skipped the 2 SD box maintenance items because lubricant kit was depleted.",
+    "inv_sd": 0,
+    "inv_lk": 8,
+    "expected": "Dispute",
+    "why": "FAQ Q16: Locks align (8), but the 2 requested SD boxes were skipped and omitted from the invoice."
+  },
+  {
+    "id": "B47",
+    "wo_sd": 5,
+    "wo_lk": 4,
+    "notes": "5 cajas o cerraduras revisadas, tal vez 4 más en el otro pasillo; el gerente firmó pero no anotó cuántas eran de cada tipo.",
+    "inv_sd": 5,
+    "inv_lk": 4,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Ambiguous bilingual note does not distinguish SD boxes from locks and hedges the remaining count."
+  },
+  {
+    "id": "B48",
+    "wo_sd": 8,
+    "wo_lk": 2,
+    "notes": "- eight SDBs maintaned (doors/hinges/keyways)\n- two dual custody lock replacments completed\nBranch stamp #441.",
+    "inv_sd": 8,
+    "inv_lk": 2,
+    "expected": "Authorised",
+    "why": "FAQ Q7, Q14, Q20, Q24: Despite minor typos ('maintaned', 'replacments'), counts 8 and 2 match WO and invoice."
+  },
+  {
+    "id": "B49",
+    "wo_sd": 4,
+    "wo_lk": 0,
+    "notes": "Reached site at 11:00; branch manager unavailable all morning. Packed tools and cleared security gate.",
+    "inv_sd": 0,
+    "inv_lk": 0,
+    "expected": "Work not done",
+    "why": "FAQ Q15, Q52: Notes state manager was unavailable and contain no maintenance count."
+  },
+  {
+    "id": "B50",
+    "wo_sd": 0,
+    "wo_lk": 4,
+    "notes": "Serviced 4 safe deposit boxes (cleaned cylinders and springs). No lock replacements performed on this visit.",
+    "inv_sd": 4,
+    "inv_lk": 0,
+    "expected": "Dispute",
+    "why": "FAQ Q16: WO requested 4 lock replacements, but notes and invoice report 4 SD box services instead."
+  },
+  {
+    "id": "B51",
+    "wo_sd": 10,
+    "wo_lk": 0,
+    "notes": "10 SD boxes queued for service. Started row A (4 boxes) before power blip; unclear from shift handoff sheet if row B (6 boxes) was finished.",
+    "inv_sd": 10,
+    "inv_lk": 0,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Notes explicitly state it is unclear whether the remaining 6 SD boxes in row B were completed."
+  },
+  {
+    "id": "B52",
+    "wo_sd": 6,
+    "wo_lk": 0,
+    "notes": "SDB-MNT: 6/6 done. LK-RPL: 0/0 (N/A). Verified by dual custodian initials M.T. & R.S.",
+    "inv_sd": 6,
+    "inv_lk": 0,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q24: Shorthand '6/6 done' and '0/0' confirms 6 SD boxes serviced and 0 locks, matching WO and invoice."
+  },
+  {
+    "id": "B53",
+    "wo_sd": 5,
+    "wo_lk": 5,
+    "notes": "Completed 5 SD box services and 5 lock swaps per work order. All keys tested and returned to vault officer.",
+    "inv_sd": 8,
+    "inv_lk": 5,
+    "expected": "Dispute",
+    "why": "FAQ Q16: WO and notes record 5 SD boxes, but invoice over-bills 8 SD boxes."
+  },
+  {
+    "id": "B54",
+    "wo_sd": 4,
+    "wo_lk": 2,
+    "notes": "Top line: 4 SD + 2 LK done. Bottom remark: \"Only had 2 SD kits in van so 2 boxes deferred, also swapped 3 locks to be safe.\"",
+    "inv_sd": 4,
+    "inv_lk": 2,
+    "expected": "Need Review",
+    "why": "FAQ Q17, Q23: Top line (4 SD, 2 LK) directly contradicts bottom remark (2 SD deferred, 3 locks swapped)."
+  },
+  {
+    "id": "B55",
+    "wo_sd": 1,
+    "wo_lk": 6,
+    "notes": "Serviced one deposit box (door #09 sticky latch) and replaced six dual-custody locks along wall East. Both actions signed off.",
+    "inv_sd": 1,
+    "inv_lk": 6,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q20, Q21, Q24: Singular 'one deposit box' and plural 'six dual-custody locks' align with WO and invoice (1, 6)."
+  },
+  {
+    "id": "B56",
+    "wo_sd": 10,
+    "wo_lk": 5,
+    "notes": "Nothing done — bank vault undergoing emergency audit by regulators; vendor barred from entering vault area (0 boxes, 0 locks).",
+    "inv_sd": 10,
+    "inv_lk": 5,
+    "expected": "Work not done",
+    "why": "FAQ Q15: Notes state nothing was done and report 0 boxes and 0 locks."
+  },
+  {
+    "id": "B57",
+    "wo_sd": 11,
+    "wo_lk": 1,
+    "notes": "Serviced 8 of 11 SD boxes and 1 lock replacement; ran out of time at 17:30 branch lockup so 3 boxes remain unserviced.",
+    "inv_sd": 11,
+    "inv_lk": 1,
+    "expected": "Dispute",
+    "why": "FAQ Q16: Notes report only 8 of 11 SD boxes completed, conflicting with full billing of 11 on the invoice."
+  },
+  {
+    "id": "B58",
+    "wo_sd": 0,
+    "wo_lk": 7,
+    "notes": "Replaced [illegible] dual-custody locks per verbal okay; see paper ticket #?? at branch desk.",
+    "inv_sd": 0,
+    "inv_lk": 7,
+    "expected": "Need Review",
+    "why": "FAQ Q17: Illegible lock quantity and missing paper ticket context make the claim unverifiable."
+  },
+  {
+    "id": "B59",
+    "wo_sd": 10,
+    "wo_lk": 2,
+    "notes": "14:00-16:45 | Completed ten safe deposit box maintenance checks and two lock replacements in main vault. Zero issues.",
+    "inv_sd": 10,
+    "inv_lk": 2,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q20, Q24: Notes confirm 10 SD boxes and 2 lock replacements, matching WO and invoice."
+  },
+  {
+    "id": "B60",
+    "wo_sd": 0,
+    "wo_lk": 1,
+    "notes": "Replaced one dual-custody lock (teller safe #08); customer and guard keys tested cleanly with branch supervisor.",
+    "inv_sd": 0,
+    "inv_lk": 1,
+    "expected": "Authorised",
+    "why": "FAQ Q14, Q20, Q21: Singular 'one dual-custody lock' and verification evidence match WO and invoice (0, 1)."
+  }
+]
