@@ -487,7 +487,7 @@ Local SQLite stays the default (offline tests, Docker). With `DATABASE_URL` set,
 | Sign-up, sign-in, wrong password, `/me` on Postgres | 201, 200, 401, 200; BetterAuth user row in `better_auth."user"` |
 | Two replicas, one database | Cases created on replica 1 listed on replica 2; an override on replica 2 created a lesson seen by replica 1; audit chain verified |
 | 16 parallel writers (case ids + audit chain) | 16 unique ids, chain intact; the same test fails with the advisory locks removed |
-| Compose stack (`deploy/cloud`, 2 replicas) | Requests split 11/14 across replicas; Prometheus found both; Grafana dashboard provisioned with 13 panels; `/metrics` 403 through nginx; demo role switch 403 |
+| Compose stack (`deploy/cloud`, 2 replicas) | Requests split 11/14 across replicas; Prometheus found both; Grafana dashboard provisioned with 13 panels; `/metrics` 403 through nginx. Demo logins on by default (same as local), Grafana opens without a login |
 
 Two bugs found by running on Postgres and fixed: `executemany` was missing, and `CREATE TABLE IF NOT EXISTS` races when replicas start together (now one setup at a time under an advisory lock).
 
