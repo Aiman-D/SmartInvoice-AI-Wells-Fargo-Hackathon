@@ -8,6 +8,13 @@ echo "Starting Code'IT'On Full-Stack Kit (v5)..."
 # Activate repo git hooks (strips AI co-author trailers from commit messages)
 git config core.hooksPath .githooks 2>/dev/null && chmod +x .githooks/* 2>/dev/null || true
 
+cd code/src/auth
+[ -d node_modules ] || npm install
+node server.mjs &
+AUTH_PID=$!
+cd ../../..
+export AUTH_SERVICE_URL="http://127.0.0.1:3001"
+
 cd code/src/backend
 if [ ! -d ".venv" ]; then
   echo "Creating Python virtualenv..."
@@ -28,7 +35,7 @@ npm run dev &
 FRONT_PID=$!
 cd ../../..
 
-trap "kill $BACK_PID $FRONT_PID 2>/dev/null" EXIT
+trap "kill $AUTH_PID $BACK_PID $FRONT_PID 2>/dev/null" EXIT
 echo "Backend API: http://localhost:8000/docs"
-echo "Frontend UI: http://localhost:5173"
+echo "Frontend UI: http://localhost:5173 (homepage at /)"
 wait
