@@ -11,7 +11,7 @@ import {
   ScrollText,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ROUTES } from '../../config/routes';
+import { pathFor } from '../../config/routes';
 import { useApp } from '../../context/AppContext';
 import { FEATURES } from '../../config/features';
 
@@ -19,7 +19,9 @@ export function Sidebar() {
   const { activeTab, domainConfig, health, mockMode, roleConfig, exitToLanding } = useApp();
 
   const allItems = [
-    { id: 'invoice-dashboard', label: 'Invoice dashboard', icon: Receipt },
+    { id: 'processor-dashboard', label: 'Processor dashboard', icon: Receipt },
+    { id: 'approver-dashboard', label: 'Approver dashboard', icon: Receipt },
+    { id: 'admin-dashboard', label: 'Controls dashboard', icon: Receipt },
     { id: 'invoice-process', label: 'Process invoice', icon: FilePlus2 },
     { id: 'invoice-exceptions', label: 'Exception queue', icon: AlertOctagon },
     { id: 'invoice-attack', label: 'Attack it', icon: ShieldAlert },
@@ -55,7 +57,7 @@ export function Sidebar() {
           return (
             <Link
               key={item.id}
-              to={ROUTES[item.id]}
+              to={pathFor(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
                 active

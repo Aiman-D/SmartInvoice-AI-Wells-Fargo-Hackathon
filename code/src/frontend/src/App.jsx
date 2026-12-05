@@ -8,7 +8,9 @@ import { Topbar } from './components/layout/Topbar';
 import { ToastContainer } from './components/ui/ToastContainer';
 import { AiChatDrawer } from './components/features/AiChatDrawer';
 import { AuthModal } from './components/features/AuthModal';
-import { InvoiceDashboardPage } from './pages/InvoiceDashboardPage';
+import { ProcessorDashboardPage } from './pages/ProcessorDashboardPage';
+import { ApproverDashboardPage } from './pages/ApproverDashboardPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { ProcessInvoicePage } from './pages/ProcessInvoicePage';
 import { CaseDetailPage } from './pages/CaseDetailPage';
 import { ExceptionQueuePage } from './pages/ExceptionQueuePage';
@@ -20,8 +22,21 @@ import { AutomationDialPage } from './pages/AutomationDialPage';
 import { ControlsAuditPage } from './pages/ControlsAuditPage';
 import LandingPage from './pages/LandingPage';
 
+// One dashboard per role, all served at /dashboard
+const DASHBOARDS = {
+  user: ProcessorDashboardPage,
+  company: ApproverDashboardPage,
+  admin: AdminDashboardPage,
+};
+
+function RoleDashboard() {
+  const { activeRole } = useApp();
+  const Page = DASHBOARDS[activeRole] || ProcessorDashboardPage;
+  return <Page />;
+}
+
 const PAGES = {
-  'invoice-dashboard': InvoiceDashboardPage,
+  'invoice-dashboard': RoleDashboard,
   'invoice-process': ProcessInvoicePage,
   'invoice-case': CaseDetailPage,
   'invoice-exceptions': ExceptionQueuePage,
@@ -46,9 +61,9 @@ export default function App() {
     if (isPublic) {
       document.title = 'SmartInvoice AI — Intelligent Invoice Validation & Payment Automation';
     } else if (domainConfig?.appName) {
-      document.title = domainConfig.appName;
+      document.title = `${domainConfig.appName} · ${roleConfig.portalTitle}`;
     }
-  }, [domainConfig?.appName, isPublic]);
+  }, [domainConfig?.appName, roleConfig.portalTitle, isPublic]);
 
   if (isPublic) {
     return (
