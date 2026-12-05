@@ -181,31 +181,47 @@ You upload an invoice (a PDF or a scanned photo). SmartInvoice:
 | Scale page | Background jobs, live throughput, p50/p95 latency, cache hit rate |
 
 ## Architecture
-One Docker container: the React UI, the FastAPI API, the agent and SQLite all run together on port 8000.
+One Docker container: the React UI, the FastAPI API, the agent and the database (SQLite by default, Postgres when `DATABASE_URL` is set) all run together on port 8000. Rules decide; the AI reads, investigates and drafts, but never approves or pays.
+
+![SmartInvoice AI component architecture](artifacts/arch/architecture.svg)
+
+The same picture as a quick text diagram:
 
 ```mermaid
 flowchart LR
-    U([AP processor / Approver / Vendor]) --> UI[React UI<br/>Vite + Tailwind]
-    UI -->|REST /api| API[FastAPI<br/>auth, RBAC, rate limits]
-    API --> AG[Invoice agent<br/>agent.py]
+    U([AP processor / Approver / Admin / Vendor]) --> UI[React UI<br/>Vite + Tailwind]
+    UI -->|REST /api| API[FastAPI<br/>JWT roles, rate limits,<br/>upload checks]
+    UI -.sign-in.-> BA[BetterAuth]
+    API --> AG[Invoice agent<br/>LangGraph state graph]
 
-    AG --> DOC[Extraction agent<br/>pypdf, pypdfium2,<br/>Tesseract OCR]
+    AG --> DOC[Extraction<br/>pypdf, pypdfium2,<br/>Tesseract OCR]
     DOC -.unsure.-> VIS[AI vision reader<br/>cross-checked]
-    AG --> NOTES[Notes agent<br/>rules + optional LLM]
-    AG --> REF[Reference data<br/>WO, supplier, contract,<br/>rates, approvals, history]
-    AG --> RULES[Rule engine<br/>28 checks, classify,<br/>decision gate]
+    AG --> NOTES[Notes, line match,<br/>text screen<br/>in parallel]
+    AG --> REF[Master data<br/>WO, supplier, contract,<br/>rates, approvals, history]
+    AG --> RULES[Rule engine<br/>28 checks, classify]
+    RULES --> GATE{Decision gate<br/>auto-pay policy<br/>admin-set, default 85% / $1,000}
 
-    RULES -->|safe| SAP[(Mock SAP<br/>pay-once key)]
-    RULES -->|not safe| MAIL[(Mock mailbox<br/>+ exception queue)]
-    MAIL --> RA[Review agent<br/>plans read-only tool calls,<br/>recommends only]
-    RA --> HUMAN([Approver decides])
-    MAIL -.one-time link.-> VR[Vendor reply page]
+    GATE -->|safe| SAP[(Mock SAP<br/>pay-once key)]
+    GATE -->|held| WAIT[Waiting for approval]
+    GATE -->|not Authorised| EXC[Exception queue<br/>+ email + vendor link]
+    WAIT --> HUMAN([Approver decides<br/>maker-checker])
+    EXC --> RA[Review agent<br/>read-only tool loop,<br/>writer + critic draft]
+    RA --> HUMAN
+    HUMAN -->|approve| SAP
+    HUMAN -.lessons.-> LEARN[Approver learning<br/>stricter lessons can hold]
+    LEARN -.precedent check.-> RULES
+    EXC -.one-time link.-> VR[Vendor reply page]
     VR -.corrected invoice.-> AG
+    API --> ASK[Ask AI<br/>role-limited tools]
 
-    AG --> DB[(SQLite<br/>cases, documents,<br/>audit chain, cache)]
-    NOTES -.optional.-> LLM{{LLM: Groq gpt-oss-120b<br/>/ Gemini / OpenAI / Ollama}}
-    RA -.optional.-> LLM
+    NOTES -.optional.-> GR[NeMo + regex<br/>guardrails, redaction]
+    RA -.optional.-> GR
+    ASK -.optional.-> GR
+    GR -.-> LLM{{LLM: Groq gpt-oss-120b<br/>/ Gemini / OpenAI / Ollama}}
     VIS -.-> VLM{{Vision: Groq Qwen<br/>/ Gemini}}
+
+    AG --> DB[(SQLite or Postgres<br/>cases, audit chain,<br/>notifications, settings)]
+    API --> OBS[Prometheus /metrics<br/>Grafana in deploy/cloud]
 ```
 
 The agent itself is a LangGraph graph (drawn from the code by `GET /api/invoices/graph`); the three readers run in parallel:
@@ -227,9 +243,14 @@ graph TD
     notes_ready --> run_checks
     screen_text --> run_checks
     run_checks --> classify --> decide
+    decide --> act[pay, hold for approval,<br/>or exception email]
 ```
 
-Diagram files: [`artifacts/arch/architecture.svg`](artifacts/arch/architecture.svg) (components: the LangGraph agent, AI services and guardrails, human-in-the-loop agents, data and operations) and [`artifacts/arch/sequence.svg`](artifacts/arch/sequence.svg) (one invoice from upload to SAP or the exception queue, including review, learning and the vendor loop).
+One invoice end to end, including the review agent, approver learning and the vendor loop:
+
+![SmartInvoice AI sequence: one invoice from upload to payment or the exception queue](artifacts/arch/sequence.svg)
+
+Diagram files: [`artifacts/arch/architecture.svg`](artifacts/arch/architecture.svg) and [`artifacts/arch/sequence.svg`](artifacts/arch/sequence.svg).
 
 ## How it works, step by step
 What happens to one invoice, which part of the code does it, and with what technology.
