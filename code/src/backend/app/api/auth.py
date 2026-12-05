@@ -1,3 +1,4 @@
+import secrets
 from typing import Dict, Any, List, Literal, Optional
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -48,7 +49,7 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
 def list_all_users() -> List[Dict[str, Any]]:
     _seed_users_if_empty()
     with db_session() as conn:
-        rows = conn.execute("SELECT email, name, role, org, status FROM users ORDER BY email ASC").fetchall()
+        rows = conn.execute("SELECT email, name, role, org, status, requested_role FROM users ORDER BY email ASC").fetchall()
         return [dict(r) for r in rows]
 
 
@@ -59,6 +60,7 @@ def _public_user(u: Dict[str, Any]) -> Dict[str, Any]:
         "role": u["role"],
         "org": u.get("org", "Workspace"),
         "status": u.get("status", "active"),
+        "requested_role": u.get("requested_role", ""),
     }
 
 
@@ -82,11 +84,13 @@ class LoginRequest(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    """Self-registration always assigns role='user' to prevent privilege escalation."""
+    """Self-registration assigns role='user' unless a valid server-configured invite_code is supplied."""
     name: str = Field(..., min_length=2, max_length=80)
     email: str = Field(..., min_length=3, max_length=120)
     password: str = Field(..., min_length=4, max_length=120)
     org: str = Field(default="Individual Member", max_length=80)
+    role: Optional[RoleType] = None
+    invite_code: str = Field(default="", max_length=80)
 
 
 class DemoSwitchRequest(BaseModel):
@@ -127,22 +131,51 @@ async def register(payload: RegisterRequest):
     email = payload.email.strip().lower()
     if get_user_by_email(email):
         raise HTTPException(status_code=409, detail="Email already registered")
+
+    desired = payload.role if payload.role in ("company", "admin") else ""
+    code = payload.invite_code.strip()
+    assigned_role: RoleType = "user"
+    requested_role = ""
+
+    if desired == "company":
+        expected = settings.APPROVER_INVITE_CODE.strip()
+        if code:
+            if not expected or not secrets.compare_digest(code, expected):
+                raise HTTPException(status_code=403, detail="Invalid invite code for Approver role")
+            assigned_role = "company"
+        else:
+            requested_role = "company"
+    elif desired == "admin":
+        expected = settings.ADMIN_INVITE_CODE.strip()
+        if code:
+            if not expected or not secrets.compare_digest(code, expected):
+                raise HTTPException(status_code=403, detail="Invalid invite code for Auditor / Admin role")
+            assigned_role = "admin"
+        else:
+            requested_role = "admin"
+
     user = {
         "email": email,
         "name": payload.name.strip(),
-        "role": "user",
+        "role": assigned_role,
         "org": payload.org.strip() or "Individual Member",
         "status": "active",
         "password_hash": _EXTERNAL if settings.AUTH_SERVICE_URL else hash_password(payload.password),
+        "requested_role": requested_role,
     }
     if settings.AUTH_SERVICE_URL:
         await better_auth.sign_up(user["name"], email, payload.password)
     with db_session() as conn:
         conn.execute(
-            "INSERT INTO users (email, name, role, org, status, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
-            (user["email"], user["name"], user["role"], user["org"], user["status"], user["password_hash"]),
+            "INSERT INTO users (email, name, role, org, status, password_hash, requested_role) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (user["email"], user["name"], user["role"], user["org"], user["status"], user["password_hash"], user["requested_role"]),
         )
-    audit_log.log("auth", "Registered new user account (role=user)", actor=email, severity="success")
+    msg = (
+        f"Registered new user account (role={assigned_role}"
+        + (f", requested={requested_role}" if requested_role else "")
+        + ")"
+    )
+    audit_log.log("auth", msg, actor=email, severity="success")
     return _issue_for_user(user)
 
 
@@ -189,8 +222,9 @@ async def update_user_role(
         raise HTTPException(status_code=404, detail=f"User {email} not found")
     old_role = target["role"]
     with db_session() as conn:
-        conn.execute("UPDATE users SET role = ? WHERE email = ?", (payload.role, key))
+        conn.execute("UPDATE users SET role = ?, requested_role = '' WHERE email = ?", (payload.role, key))
     target["role"] = payload.role
+    target["requested_role"] = ""
     audit_log.log(
         "rbac",
         f"Changed {key} role: {old_role} -> {payload.role}",

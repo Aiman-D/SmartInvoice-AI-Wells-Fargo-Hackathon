@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { FileCheck2, Scale, UserCheck, ShieldAlert, KeyRound, EyeOff, FileSpreadsheet } from 'lucide-react';
-import { api } from '../../lib/api';
-import { invoiceApi } from '../../lib/invoiceApi';
 import type { NavSection } from './Navbar';
+import type { LandingTelemetry } from './PhonePreview';
 
 interface FlipState {
   section: NavSection;
@@ -13,6 +12,7 @@ interface FlipState {
 
 interface TrustIndicatorsProps {
   flipState: FlipState | null;
+  telemetry: LandingTelemetry;
 }
 
 const PRINCIPLES = [
@@ -47,59 +47,43 @@ const SECURITY_CONTROLS = [
     title: 'Prompt-Injection Guardrails',
     detail: 'Detects and neutralizes adversarial instructions hidden in vendor notes or PDFs.',
     icon: ShieldAlert,
+    featureKey: 'guardrails',
   },
   {
     title: 'PII Redaction Shield',
     detail: 'Masks sensitive account, email, and tax identifiers before external model calls.',
     icon: EyeOff,
+    featureKey: 'guardrails',
   },
   {
     title: 'Role-Based Access Control',
     detail: 'Separates AP Processors, Approvers, and Auditors with backend-enforced JWT roles.',
     icon: KeyRound,
+    featureKey: 'rbac',
   },
   {
     title: 'Single-Use Vendor Links',
     detail: 'Clarification replies are information-only and never auto-release held payments.',
     icon: FileSpreadsheet,
+    featureKey: 'auth',
   },
 ];
 
-export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState }) => {
+export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState, telemetry }) => {
   const prefersReducedMotion = useReducedMotion();
-  const [liveBadge, setLiveBadge] = useState<string>('Checking live API status...');
-  const [connected, setConnected] = useState<boolean>(false);
 
-  useEffect(() => {
-    let active = true;
-    const loadStatus = async () => {
-      try {
-        const [health, dashboard] = await Promise.all([
-          api.health(),
-          invoiceApi.dashboard().catch(() => null),
-        ]);
-        if (!active) return;
-        setConnected(true);
-        const total = typeof dashboard?.total === 'number' ? dashboard.total : 0;
-        const guardrailsOn = health?.features?.guardrails !== false;
-        const rbacOn = health?.features?.rbac !== false;
-        const controls = [guardrailsOn && 'Guardrails', rbacOn && 'RBAC'].filter(Boolean).join(' + ');
-        if (total > 0 && typeof dashboard?.stp_rate === 'number') {
-          setLiveBadge(`${controls} active · ${total} live cases (${Math.round(dashboard.stp_rate * 100)}% STP)`);
-        } else {
-          setLiveBadge(`${controls} active · ${health?.ai_provider || 'API'} (${health?.latencyMs ?? 0}ms)`);
-        }
-      } catch {
-        if (!active) return;
-        setConnected(false);
-        setLiveBadge('Backend offline · Start API on :8000');
-      }
-    };
-    loadStatus();
-    return () => {
-      active = false;
-    };
-  }, []);
+  const guardrailsOn = telemetry.features?.guardrails !== false;
+  const rbacOn = telemetry.features?.rbac !== false;
+  const controlsLabel =
+    [guardrailsOn && 'Guardrails', rbacOn && 'RBAC'].filter(Boolean).join(' + ') || 'Controls';
+
+  const liveBadge = telemetry.loading
+    ? 'Checking live API status...'
+    : !telemetry.connected
+    ? 'Backend offline · Start API on :8000'
+    : telemetry.totalCases > 0 && telemetry.stpRate !== null
+    ? `${controlsLabel} active · ${telemetry.totalCases} live cases (${Math.round(telemetry.stpRate * 100)}% STP)`
+    : `${controlsLabel} active · ${telemetry.aiProvider} (${telemetry.latencyMs ?? 0}ms)`;
 
   const capKey = flipState?.section === 'capabilities' ? `cap-${flipState.count}` : 'cap-static';
   const secKey = flipState?.section === 'security' ? `sec-${flipState.count}` : 'sec-static';
@@ -144,7 +128,7 @@ export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState }) =
               return (
                 <div
                   key={item.title}
-                  className="glass-light flex flex-col justify-between rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.06]"
+                  className="glass-light flex flex-col justify-between rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.06] transition-transform duration-200 hover:-translate-y-0.5"
                 >
                   <div>
                     <div className="flex items-center justify-between">
@@ -204,7 +188,7 @@ export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState }) =
             </div>
             <span
               className={`inline-flex w-fit items-center rounded-full px-3 py-1 text-[11px] font-medium ring-1 ${
-                connected
+                telemetry.connected
                   ? 'bg-emerald-50 text-emerald-800 ring-emerald-700/15'
                   : 'bg-slate-100 text-slate-600 ring-slate-900/10'
               }`}
@@ -216,13 +200,25 @@ export const TrustIndicators: React.FC<TrustIndicatorsProps> = ({ flipState }) =
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {SECURITY_CONTROLS.map((ctrl) => {
               const Icon = ctrl.icon;
+              const enabled = telemetry.connected && telemetry.features?.[ctrl.featureKey] !== false;
               return (
                 <div
                   key={ctrl.title}
                   className="rounded-2xl border border-slate-900/[0.07] bg-white/75 p-4"
                 >
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-white">
-                    <Icon className="h-4 w-4" />
+                  <div className="flex items-center justify-between">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-900 text-white">
+                      <Icon className="h-4 w-4" />
+                    </div>
+                    {telemetry.connected && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {enabled ? 'Active' : 'Off'}
+                      </span>
+                    )}
                   </div>
                   <h3 className="mt-3 text-xs font-semibold text-slate-950">{ctrl.title}</h3>
                   <p className="mt-1.5 text-[12px] leading-relaxed text-slate-600">{ctrl.detail}</p>

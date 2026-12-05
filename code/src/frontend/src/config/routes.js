@@ -12,8 +12,13 @@ export const ROUTES = {
   'invoice-eval': '/evaluation',
 };
 
+// Each role has its own dashboard (see roleConfig homeTab); all of them live at /dashboard.
+const isDashboard = (tab) => typeof tab === 'string' && tab.endsWith('-dashboard');
+
 export const pathFor = (tab, id) =>
-  tab === 'invoice-case'
+  isDashboard(tab)
+    ? ROUTES['invoice-dashboard']
+    : tab === 'invoice-case'
     ? id ? `/cases/${encodeURIComponent(id)}` : ROUTES['invoice-dashboard']
     : ROUTES[tab] || ROUTES['invoice-dashboard'];
 
