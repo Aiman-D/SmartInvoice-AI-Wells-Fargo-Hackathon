@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+# Automatically strip any AI co-author / attribution trailers before commit finalizes.
+MSG_FILE="$1"
+TMP_FILE="${MSG_FILE}.tmp"
+
+grep -viE '^(co-authored-by|signed-off-by|generated-by):.*(claude|anthropic|antigravity|agy|gemini|openai|chatgpt|copilot|cursor|bot|ai)' "$MSG_FILE" > "$TMP_FILE" || true
+
+# Trim trailing blank lines cleanly
+awk '{lines[NR]=$0} END {while (NR>0 && lines[NR] ~ /^[[:space:]]*$/) NR--; for (i=1; i<=NR; i++) print lines[i]}' "$TMP_FILE" > "$MSG_FILE"
+rm -f "$TMP_FILE"
