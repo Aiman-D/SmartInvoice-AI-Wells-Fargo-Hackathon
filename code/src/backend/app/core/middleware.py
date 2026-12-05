@@ -87,6 +87,8 @@ def install(app: FastAPI) -> None:
     async def request_context(request: Request, call_next):
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:16]
         client = request.client.host if request.client else "unknown"
+        if settings.TRUST_PROXY_HEADERS and request.headers.get("x-forwarded-for"):
+            client = request.headers["x-forwarded-for"].split(",")[-1].strip() or client
         path = request.url.path
         start = time.perf_counter()
 
