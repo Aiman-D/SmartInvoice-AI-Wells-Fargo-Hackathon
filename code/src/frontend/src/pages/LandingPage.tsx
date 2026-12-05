@@ -168,7 +168,7 @@ export const LandingPage: React.FC = () => {
   const overviewDir = flipState?.dir ?? -1;
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden text-ink">
+    <div className="theme-midnight relative flex min-h-screen flex-col overflow-x-hidden text-ink">
       {/* Signature Light Water Ripple Canvas */}
       <WaterRippleCanvas />
 
