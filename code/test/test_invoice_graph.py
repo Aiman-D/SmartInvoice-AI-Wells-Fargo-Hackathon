@@ -10,7 +10,11 @@ def test_graph_shape():
     g = agent.PIPELINE.get_graph()
     edges = {(e.source, e.target) for e in g.edges}
     for branch in ("match_lines", "analyse_notes", "screen_text"):
-        assert ("master_data", branch) in edges and (branch, "run_checks") in edges
+        assert ("master_data", branch) in edges
+    for branch in ("match_lines", "notes_ready", "screen_text"):
+        assert (branch, "run_checks") in edges
+    assert {("analyse_notes", "reconcile_notes"), ("analyse_notes", "notes_ready"),
+            ("reconcile_notes", "notes_ready")} <= edges
     assert ("extract_invoice", "vision_assist") in edges and ("extract_invoice", "work_order") in edges
     assert "screen_text" in agent.pipeline_mermaid()
 
@@ -47,3 +51,50 @@ def test_ai_readers_run_in_parallel(monkeypatch):
 def test_graph_endpoint(client):
     r = client.get("/api/invoices/graph")
     assert r.status_code == 200 and "run_checks" in r.json()["mermaid"]
+
+
+def _run_with_readers(monkeypatch, quote_of):
+    """Rules read the notes; the first AI reader disagrees; the second look answers with quote_of(notes)."""
+    import json
+    import re
+    from app.invoice import notes_ai
+    from app.invoice.quantities import parse_quantities
+
+    async def disagree(desc, text):
+        return {"sd_box": {"qty": 99, "action": "maintained"}, "lock": {"qty": 0, "action": "none"},
+                "no_work": False, "ambiguous": False, "contradiction": False}
+
+    async def second_look(provider, system, prompt, **k):
+        assert system == notes_ai.RECONCILE_PROMPT
+        notes = re.search(r"Completion notes:\n<document>(.*?)</document>", prompt, re.S).group(1)
+        r = parse_quantities(notes)
+        return json.dumps({k: {"qty": r[k]["qty"], "action": r[k]["action"], "quote": quote_of(notes) if r[k]["qty"] else ""}
+                           for k in ("sd_box", "lock")})
+    monkeypatch.setattr(notes_ai, "_ask_llm", disagree)
+    monkeypatch.setattr(notes_ai, "_llm_available", lambda: True)
+    monkeypatch.setattr(notes_ai.settings, "INVOICE_USE_AI", True)
+    monkeypatch.setattr(notes_ai.ai_service, "generate_llm_text", second_look)
+    pair = generate_pair("valid", 3)
+    return asyncio.run(agent._pipeline("CASE-R1", pair["invoice_pdf"], pair["invoice_name"], pair["wo_pdf"],
+                                       pair["wo_name"], use_ai=True))["case"]
+
+
+def test_second_look_with_grounded_quotes_clears_disagreement(monkeypatch):
+    case = _run_with_readers(monkeypatch, lambda notes: notes)
+    assert case["notes_analysis"]["method"] == "llm+rules (reconciled)" and case["notes_analysis"]["agreement"]
+    assert case["classification"] == "Authorised"
+    assert "reconcile_notes" in [r["step"] for r in case["trace"]]
+
+
+def test_second_look_with_invented_quote_keeps_review(monkeypatch):
+    case = _run_with_readers(monkeypatch, lambda notes: "replaced 7 locks and serviced 7 boxes")
+    assert case["classification"] == "Need Review" and not case["notes_analysis"]["agreement"]
+
+
+def test_grounding_rules():
+    from app.invoice.notes_ai import grounded
+    notes = "Serviced 4 SD boxes; replaced 2 dual-custody locks."
+    assert grounded({"qty": 4, "quote": "Serviced 4 SD boxes"}, notes)
+    assert not grounded({"qty": 5, "quote": "Serviced 4 SD boxes"}, notes)      # number not in quote
+    assert not grounded({"qty": 4, "quote": "Serviced 4 safe boxes"}, notes)    # quote not in notes
+    assert grounded({"qty": None, "quote": ""}, notes)

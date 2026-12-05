@@ -30,7 +30,7 @@ from . import reference as ref
 from . import repository as repo
 from . import counterfactual
 from .documents import extract_invoice, extract_work_order, load_document, render_page_png
-from .notes_ai import analyse_notes
+from .notes_ai import analyse_notes, reconcile as reconcile_notes
 from .outcome import write_outcome_xlsx
 from .payment import build_payment_request
 from . import line_match, text_screen, vision_reader
@@ -226,7 +226,9 @@ def _force_review(cls: dict, extra: list) -> dict:
 # Each step is a node; edges carry the control flow. Two things the graph gives us over a straight function:
 #   - conditional edges: the vision model runs only when the extractor is unsure (and AI is on);
 #   - fan-out/fan-in: line matching, the notes reader and the text screen do not depend on each other, so
-#     their model calls run in parallel and the rules wait for all three (lower latency with AI on).
+#     their model calls run in parallel and the rules wait for all three (lower latency with AI on);
+#   - a reconcile loop: when the rule reader and the AI reader disagree, a second look must quote the notes,
+#     and only quotes found in the notes that support the rules' counts clear the review.
 # Rules still decide: every node is the same deterministic code or a model that can only add REVIEW checks.
 class PipelineState(TypedDict, total=False):
     case_id: str
@@ -383,6 +385,23 @@ async def _n_analyse_notes(s: PipelineState) -> dict:
                           f"method={na['method']}; {na['rationale'][:160]}", t0)}
 
 
+def _needs_reconcile(s: PipelineState) -> str:
+    """Second look only when the two notes readers disagreed (which means AI was on and answered)."""
+    return "reconcile_notes" if s["use_ai"] and not s["na"]["agreement"] else "notes_ready"
+
+
+async def _n_reconcile_notes(s: PipelineState) -> dict:
+    t0, wo, inv = time.perf_counter(), s["wo"], s["inv"]
+    na, rules_notes, note = await reconcile_notes(val(wo.get("description")) or "",
+                                                  str(val(inv.get("completion_notes")) or ""), s["na"], s["rules_notes"])
+    return {"na": na, "rules_notes": rules_notes,
+            "trace": _row("reconcile_notes", "notes_ai.reconcile", "ok" if na["agreement"] else "review", note, t0)}
+
+
+async def _n_notes_ready(s: PipelineState) -> dict:
+    return {}
+
+
 async def _n_screen_text(s: PipelineState) -> dict:
     # Same text the rules' injection scan reads; if the rules already flag it the screen is skipped (no cost).
     t0, inv, wo = time.perf_counter(), s["inv"], s["wo"]
@@ -459,7 +478,8 @@ def _build_graph():
     g = StateGraph(PipelineState)
     for name, fn in [("plan", _n_plan), ("extract_invoice", _n_extract_invoice), ("vision_assist", _n_vision_assist),
                      ("work_order", _n_work_order), ("master_data", _n_master_data), ("match_lines", _n_match_lines),
-                     ("analyse_notes", _n_analyse_notes), ("screen_text", _n_screen_text),
+                     ("analyse_notes", _n_analyse_notes), ("reconcile_notes", _n_reconcile_notes),
+                     ("notes_ready", _n_notes_ready), ("screen_text", _n_screen_text),
                      ("run_checks", _n_run_checks), ("classify", _n_classify), ("decide", _n_decide)]:
         g.add_node(name, fn)
     g.add_edge(START, "plan")
@@ -469,7 +489,10 @@ def _build_graph():
     g.add_edge("work_order", "master_data")
     for branch in ("match_lines", "analyse_notes", "screen_text"):  # independent: run in parallel
         g.add_edge("master_data", branch)
-    g.add_edge(["match_lines", "analyse_notes", "screen_text"], "run_checks")
+    # readers disagree -> a second look that must quote the notes; otherwise straight on
+    g.add_conditional_edges("analyse_notes", _needs_reconcile, ["reconcile_notes", "notes_ready"])
+    g.add_edge("reconcile_notes", "notes_ready")
+    g.add_edge(["match_lines", "notes_ready", "screen_text"], "run_checks")
     g.add_edge("run_checks", "classify")
     g.add_edge("classify", "decide")
     g.add_edge("decide", END)
