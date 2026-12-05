@@ -7,7 +7,7 @@ import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ErrorBanner } from '../ui/States';
 import { SimpleTable, openCase, fmtTime } from './shared';
-import { fmtUsd } from './CostPanel';
+import { fmtUsd, ModelsOffNotice } from './CostPanel';
 
 // Model input/output tokens: totals, per model, per document and per work order + invoice pair,
 // over every case on file or one batch job.
@@ -103,10 +103,10 @@ export function TokenUsageCard({ jobId = '', refreshKey = 0 }) {
             <Tile label="Estimated model cost" value={fmtUsd(data?.usd ?? 0)} note={data?.cases ? `${fmtUsd((data.usd || 0) / data.cases)} per invoice` : undefined} />
           </div>
 
-          {data && data.cases > 0 && !data.llm_calls && (
-            <p className="-mt-2 px-5 pb-4 text-2xs text-ink-3">
-              No model calls in this scope: these cases ran on rules only. Turn on “Use AI models” before running a batch to meter tokens.
-            </p>
+          {data && (
+            <div className="-mt-1 px-5 pb-4 empty:hidden">
+              <ModelsOffNotice provider={data.ai_provider} cases={data.cases} calls={data.llm_calls} />
+            </div>
           )}
 
           <div className="grid gap-5 px-5 pb-5 lg:grid-cols-2">

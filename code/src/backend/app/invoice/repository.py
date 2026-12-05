@@ -339,13 +339,22 @@ def _audit_row(r) -> dict:
             "detail": json.loads(r[5] or "{}"), "prev_hash": r[6], "hash": r[7]}
 
 
-def list_audit(case_id: Optional[str] = None, limit: int = 100) -> list[dict]:
+def list_audit(case_id: Optional[str] = None, limit: int = 100, offset: int = 0) -> list[dict]:
     sql, args = "SELECT seq, case_id, ts, actor, event, detail_json, prev_hash, hash FROM case_audit", []
     if case_id:
         sql, args = sql + " WHERE case_id=?", [case_id]
     with session() as c:
-        rows = c.execute(sql + " ORDER BY seq DESC LIMIT ?", args + [max(1, min(int(limit), 5000))]).fetchall()
+        rows = c.execute(sql + " ORDER BY seq DESC LIMIT ? OFFSET ?",
+                         args + [max(1, min(int(limit), 5000)), max(0, int(offset))]).fetchall()
     return [_audit_row(r) for r in rows]
+
+
+def count_audit(case_id: Optional[str] = None) -> int:
+    sql, args = "SELECT COUNT(*) FROM case_audit", []
+    if case_id:
+        sql, args = sql + " WHERE case_id=?", [case_id]
+    with session() as c:
+        return int(c.execute(sql, args).fetchone()[0])
 
 
 def verify_audit() -> dict:
