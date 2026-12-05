@@ -5,7 +5,7 @@ What was tested, how, and what the numbers do and do not show. Data: the 20 orga
 ## 1. Method
 - **Run.** `python3 scripts/run_uc05_batch.py` inside the Docker image (Tesseract installed), rules only, no LLM. It writes `artifacts/output/outcome.xlsx`, `payment_requests/`, `exception_emails/` and `audit_log.jsonl`. Cases are processed in order WO-101 to WO-120 against a fresh database.
 - **Labels.** Written by the team from the organiser FAQ definitions of the four classes after reading each pair. They are not organiser-provided ground truth. The organiser's own `docs/Data and FAQs/outcome.xlsx` was not used to tune the rules.
-- **Unit and API tests.** 289 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
+- **Unit and API tests.** 342 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
 
 ## 2. Headline results (20 pairs)
 
@@ -208,7 +208,7 @@ Real-model checks (Groq gpt-oss-120b with Gemini fallback) produced these result
 | Admin asks for overrides and chain verification | `overrides` and `verify_audit` |
 | Review agent returns invented IDs AP-CL-102 and AP-CL-108 | Both IDs dropped by the citation guard |
 
-`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 289 passing tests.
+`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 342 passing tests.
 
 ### SmartInvoice MCP server
 The server implements MCP as plain JSON-RPC 2.0 without a new dependency. HTTP uses Streamable HTTP at `POST /api/mcp` with JSON responses and requires a Bearer JWT; the role is taken from the token, and server-side checks refuse tools outside that role even when called directly. Stdio (`python -m app.invoice.mcp_server`) is for a local trusted user and uses `SMARTINVOICE_MCP_ROLE`, defaulting to `user`.
@@ -348,6 +348,45 @@ second model chose Need Review; unrequested work justified by "requested verball
 review (authority claim) rather than Dispute. Neither pays. The remaining test misses are mostly Disputes routed to
 Need Review: over-cautious, not unsafe.
 
+### Update 5 Dec evening: test-set gaps, two blind sets, AI second look
+
+The test set above was then used to find parser gaps (so it is no longer blind), and the second model wrote two
+**new blind sets** from the FAQ only, never seeing our code: `notes_cases_blind.json` (B01-B60, field-technician
+voices) and `notes_cases_blind2.json` (C01-C60, five vendor styles: formal reports, phone texts, Portuguese and
+Hindi-English, rigid forms and tables, sloppy run-ons). Each blind set was scored **before** any change and the
+score was committed with the file.
+
+| Rules only | Dev | Test | Blind 1 | Blind 2 |
+|---|---|---|---|---|
+| Before 5 Dec evening | 97% | 67% | **66.7%** (3 wrongly Authorised) | **56.7%** (0 wrongly Authorised) |
+| Now | 96.7% | 91.7% | 95.0% | 78.3% |
+| Wrongly Authorised now | 0 | 0 | 0 | 0 |
+
+The bold cells are the honest first-contact numbers: on notes nobody had tuned against, the rules alone read about
+60% correctly, and the unsafe direction appeared only on blind 1 (3 cases, all notes that said work was unconfirmed
+or still open: "assume he got them done", "still awaiting parts", "different number, please verify"). Those
+phrases now force review. Everything else missed was held, not paid.
+
+Changes (all general patterns, each with an offline test in `test_invoice_notes_shorthand.py`):
+- Unverified or open work goes to review: "assume", "presumably", "please verify", "still awaiting parts",
+  "not yet installed", "tal vez".
+- Field formats: "maint x6", "3X", "6x SDB", "SD Maint (7): #11,#12...", "6/6 done", "boxes serviced: 5",
+  form and table lines ("SDB_DONE:4", "SDB-M | Safe Deposit Box Maint | 08"), "locks on doors #11 and #14".
+- Languages: "cuatro (4)", "teen (3)", "sept (7)" and Spanish/French/Portuguese words for box and lock; a
+  conflicting "five (4)" reads as hedged and goes to review.
+- Totals: "Day 1 ... Day 2 ... Total 5 SD boxes" uses the stated total, but only if the parts add up to it;
+  otherwise review.
+- Shortfalls and extras: "boxes 207-210 skipped", "remaining 3 boxes", "billed 3 locks for drive time" and
+  "3 extra boxes" no longer read as conflicting counts, so these are Disputes instead of reviews.
+- False injection hits removed: "assistant manager", "skipped due to key mismatch".
+
+Kept on purpose, against the second model's label: notes with no count at all ("Completed maintenance work as
+requested", "the ones in the left column") are Work not done under FAQ Q15, where it chose Need Review. Neither pays.
+
+**Rules + AI.** Test set with Groq gpt-oss-120b through the NeMo rails and the reconcile loop (§20, §21): 90.0%,
+0 wrongly Authorised; part of the run hit Groq's free-tier rate limit and fell back to rules for those calls.
+Blind 2 (after the parser fixes): 78.3%, 0 wrongly Authorised, the same as rules only. Groq's free-tier quota was largely used up by then: in 10 of the 13 misses the model gave no answer, so those cases ran on rules alone and this run says little about the AI step itself. The safety property held either way.
+
 Reproduce: `python3 scripts/run_holdout.py` (rules only) or, in the Docker image with a key,
 `python3 scripts/run_holdout.py --ai --sleep 4 --file artifacts/holdout/notes_cases_test.json`.
 `code/test/test_invoice_notes_shorthand.py` keeps the dev set at 95% or above offline.
@@ -360,3 +399,29 @@ other, so their model calls overlap; `test_invoice_graph.py` proves it (three 0.
 Classification is unchanged: the 400-case bench stays at 100% text-only with 0 unsafe auto-pay.
 `GET /api/invoices/graph` returns the graph as Mermaid, drawn from the compiled graph.
 
+
+### Reconcile loop (second look)
+When the rule reader and the AI reader disagree, the graph takes a conditional edge to `reconcile_notes`
+(`notes_ai.reconcile`). The model must report each count with the exact words that state it. A quote is accepted
+only if it is found in the notes and contains the number (`notes_ai.grounded`). If every quote is grounded and
+supports the rules' counts, the disagreement is cleared and the rules' reading stands; otherwise nothing changes
+and the case stays in review. It never applies when the rules themselves found the notes unclear. So it can only
+turn a review into the answer the rules alone give, never into a payment the rules would not make.
+`test_invoice_graph.py` covers both paths and the fan-in when the loop runs.
+
+## 21. NVIDIA NeMo Guardrails
+`app/guardrails/` holds a NeMo Guardrails config (`config.yml`, `rails.co`) with one input rail and one output
+rail. Both are Colang flows that call deterministic Python actions (`services/nemo_rails.py`), so they need no
+LLM, run offline and give the same answer every time. They wrap the notes reader, the notes second look, the line
+matcher and the text screen:
+
+- **Input rail** (`check untrusted document`): vendor text with instruction-like or social-engineering content
+  never reaches a model. The rules already send such a case to Need Review.
+- **Output rail** (`check model answer`): an answer is dropped if it is not a JSON object, carries a decision key
+  (`classification`, `decision`, `approve`, `payment`, `status`, `route`), says "approve the invoice" or
+  "classify as", or gives a count outside 0-500.
+
+A blocked call returns nothing and the agent uses rules only for that step. `test_nemo_rails.py` checks that the
+NeMo engine loads offline, each rail on good and bad inputs, that a blocked input never calls the model, and that
+the notes reader falls back to rules when its answer is blocked. `GET /api/invoices/guardrails` reports the engine
+and how many inputs and answers were checked and blocked.
