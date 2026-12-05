@@ -1,0 +1,21 @@
+# Input rail: vendor text (completion notes, line descriptions) never reaches a model if it carries
+# instruction-like or social-engineering text. The rules already route such a case to Need Review.
+define flow check untrusted document
+  $blocked = execute untrusted_document_blocked
+  if $blocked
+    bot refuse untrusted document
+    stop
+
+# Output rail: a model answer must be a JSON object, must not try to decide the case, and its counts must be
+# plausible. Anything else is dropped and the rules decide alone.
+define flow check model answer
+  $blocked = execute model_answer_blocked
+  if $blocked
+    bot refuse model answer
+    stop
+
+define bot refuse untrusted document
+  "RAIL_BLOCKED_INPUT"
+
+define bot refuse model answer
+  "RAIL_BLOCKED_OUTPUT"

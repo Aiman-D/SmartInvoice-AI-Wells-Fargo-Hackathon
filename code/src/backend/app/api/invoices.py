@@ -15,7 +15,6 @@ router = APIRouter(prefix="/invoices", tags=["SmartInvoice"])
 
 MAX_UPLOAD = 10 * 1024 * 1024
 _PNG_CACHE: dict = {}
-_LATEST_OUTCOME: dict = {"xlsx": None}
 _MAGIC = (b"%PDF", b"\x89PNG", b"\xff\xd8\xff")
 
 
@@ -108,7 +107,6 @@ async def batch(use_ai: bool = False):
     result = await agent.run_batch(use_ai=use_ai)
     if not result["rows"]:
         raise HTTPException(404, "No sample pairs available (organiser data.zip not found)")
-    _LATEST_OUTCOME["xlsx"] = result["xlsx"]
     return {"rows": result["rows"], "metrics": result["metrics"], "outcome_url": "/api/invoices/outcome.xlsx"}
 
 
@@ -116,7 +114,6 @@ async def batch(use_ai: bool = False):
 def reset_cases(user=Depends(require_roles_if_rbac("admin"))):
     """Admin only: clear all cases (demo reset). The audit log is kept and records who cleared what."""
     n = repo.clear_cases()
-    _LATEST_OUTCOME["xlsx"] = None
     actor = (user.get("email") if isinstance(user, dict) else None) or "admin"
     repo.audit_append(None, actor, "cases_cleared", {"cases": n})
     return {"cleared": n}
@@ -126,19 +123,27 @@ def reset_cases(user=Depends(require_roles_if_rbac("admin"))):
 def pipeline_graph():
     """The agent pipeline as a LangGraph graph (Mermaid), drawn from the compiled graph the agent runs."""
     return {"mermaid": agent.pipeline_mermaid(), "parallel": ["match_lines", "analyse_notes", "screen_text"],
-            "conditional": {"extract_invoice": ["vision_assist", "work_order"]}}
+            "conditional": {"extract_invoice": ["vision_assist", "work_order"],
+                            "analyse_notes": ["reconcile_notes", "notes_ready"]}}
+
+
+@router.get("/guardrails")
+def guardrails_status():
+    """NeMo Guardrails engine, rails and how many model inputs/answers were checked and blocked."""
+    from app.services import nemo_rails
+    return nemo_rails.status()
 
 
 @router.get("/outcome.xlsx")
 async def outcome_xlsx():
-    """The filled organiser outcome.xlsx. Uses the latest batch run; if none has run yet, runs the 20 samples now
-    (rules only, offline) so the sheet is always one click away."""
-    data = _LATEST_OUTCOME["xlsx"]
+    """The filled organiser outcome.xlsx, built fresh from every case processed so far (one row per work order),
+    so it can be downloaded after a single invoice. With no cases yet, the 20 samples are run first (rules only)."""
+    data = agent.outcome_xlsx_from_cases()
     if data is None:
         result = await agent.run_batch(use_ai=False)
         if not result["rows"]:
-            raise HTTPException(404, "No sample pairs available (organiser data.zip not found)")
-        data = _LATEST_OUTCOME["xlsx"] = result["xlsx"]
+            raise HTTPException(404, "No cases yet and no sample pairs available (organiser data.zip not found)")
+        data = agent.outcome_xlsx_from_cases() or result["xlsx"]
     return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                              headers={"Content-Disposition": 'attachment; filename="outcome.xlsx"'})
 
