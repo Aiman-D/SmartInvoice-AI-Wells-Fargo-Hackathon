@@ -2,9 +2,11 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { Badge } from '../ui/Badge';
 import { EmptyState } from '../ui/States';
+import { DataTable } from '../ui/DataTable';
 
 export const CLASSES = ['Authorised', 'Work not done', 'Dispute', 'Need Review'];
-const CLASS_TONE = { Authorised: 'ok', 'Work not done': 'neutral', Dispute: 'danger', 'Need Review': 'warn' };
+// Classification outcome colours come from the `cls-*` design tokens (see tailwind.config.js)
+const CLASS_TONE = { Authorised: 'authorised', 'Work not done': 'wnd', Dispute: 'dispute', 'Need Review': 'review' };
 const STATUS_TONE = {
   submitted_to_sap: 'ok',
   approved: 'ok',
@@ -14,7 +16,19 @@ const STATUS_TONE = {
 };
 
 export const ClassBadge = ({ value }) => <Badge variant={CLASS_TONE[value] || 'neutral'} dot>{value || 'n/a'}</Badge>;
-export const StatusBadge = ({ value }) => <Badge variant={STATUS_TONE[value] || 'neutral'}>{value || 'n/a'}</Badge>;
+// Readable labels for case statuses (unknown values fall back to the raw status)
+export const STATUS_LABEL = {
+  submitted_to_sap: 'Submitted to SAP',
+  pending_approval: 'Pending approval',
+  exception: 'Exception',
+  approved: 'Approved',
+  rejected: 'Rejected',
+};
+export const StatusBadge = ({ value }) => (
+  <Badge variant={STATUS_TONE[value] || 'neutral'} className={STATUS_LABEL[value] ? 'normal-case' : ''}>
+    {STATUS_LABEL[value] || value || 'n/a'}
+  </Badge>
+);
 export const pct = (v) => (typeof v === 'number' ? `${Math.round(v * 100)}%` : 'n/a');
 export const fmtTime = (t) => (t ? new Date(t).toLocaleString() : '');
 
@@ -74,32 +88,77 @@ export function KV({ data }) {
   );
 }
 
+// Thin wrapper kept for existing pages; new code can use <DataTable> directly for sorting etc.
 export function SimpleTable({ columns, rows, onRowClick, empty = 'No rows' }) {
-  if (!rows?.length) return <div className="px-5 py-6 text-center text-xs text-ink-3">{empty}</div>;
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-xs">
-        <thead>
-          <tr className="border-b border-line text-ink-3">
-            {columns.map((c) => (
-              <th key={c.key} className="px-3 py-2 font-medium">{c.label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr
-              key={r.id || r.wo || i}
-              onClick={onRowClick ? () => onRowClick(r) : undefined}
-              className={`border-b border-line last:border-0 ${onRowClick ? 'cursor-pointer hover:bg-subtle' : ''}`}
-            >
-              {columns.map((c) => (
-                <td key={c.key} className="px-3 py-2 text-ink">{c.render ? c.render(r) : r[c.key] ?? ''}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+  return <DataTable columns={columns} rows={rows} onRowClick={onRowClick} empty={empty} />;
+}
+
+// ---------------------------------------------------------------------------
+// Case field accessors (read existing API data only; return null when unknown)
+// ---------------------------------------------------------------------------
+const fieldVal = (c, doc, key) => {
+  const v = c?.[doc]?.fields?.[key]?.value;
+  return v === undefined || v === '' ? null : v;
+};
+
+export const FOLLOW_UP_STATUSES = ['exception', 'pending_approval'];
+export const isFollowUp = (c) => FOLLOW_UP_STATUSES.includes(c?.status);
+
+export const caseInvoiceNumber = (c) => fieldVal(c, 'invoice', 'invoice_number');
+export const caseWorkOrder = (c) => fieldVal(c, 'work_order', 'wo_number') ?? fieldVal(c, 'invoice', 'wo_reference');
+export const caseVendor = (c) =>
+  fieldVal(c, 'invoice', 'supplier_name') ?? fieldVal(c, 'work_order', 'vendor_name') ?? c?.linked?.supplier?.name ?? null;
+export const caseVendorId = (c) => fieldVal(c, 'invoice', 'vendor_id') ?? fieldVal(c, 'work_order', 'vendor_id');
+export const caseCurrency = (c) => fieldVal(c, 'invoice', 'currency') || 'USD';
+export function caseAmount(c) {
+  const n = Number(fieldVal(c, 'invoice', 'total'));
+  return Number.isFinite(n) && fieldVal(c, 'invoice', 'total') !== null ? n : null;
+}
+// Invoice date when it was read from the document, otherwise when the case was created
+export const caseDate = (c) => fieldVal(c, 'invoice', 'invoice_date') ?? c?.created_at ?? null;
+
+export function fmtMoney(n, currency = 'USD') {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '—';
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(n);
+  } catch {
+    return `${currency} ${n.toFixed(2)}`;
+  }
+}
+
+export function fmtDate(t) {
+  if (!t) return '—';
+  const d = new Date(t);
+  return Number.isNaN(d.getTime()) ? String(t) : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+export function relativeTime(t) {
+  if (!t) return '';
+  const d = new Date(t).getTime();
+  if (Number.isNaN(d)) return '';
+  const s = Math.round((Date.now() - d) / 1000);
+  if (s < 45) return 'just now';
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const days = Math.round(h / 24);
+  if (days < 7) return `${days} d ago`;
+  return fmtDate(t);
+}
+
+// Cases created per day for the last `days` days (oldest first), from created_at.
+// `activeDays` tells callers whether there is enough history to show a trend.
+export function dailyCounts(cases, days = 7, now = new Date()) {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - (days - 1));
+  const counts = Array(days).fill(0);
+  for (const c of cases || []) {
+    const t = new Date(c?.created_at || '').getTime();
+    if (Number.isNaN(t)) continue;
+    const idx = Math.floor((t - start.getTime()) / 86400000);
+    if (idx >= 0 && idx < days) counts[idx] += 1;
+  }
+  return { counts, activeDays: counts.filter((n) => n > 0).length };
 }
