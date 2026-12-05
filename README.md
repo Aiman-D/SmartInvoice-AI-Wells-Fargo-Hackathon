@@ -229,7 +229,7 @@ graph TD
     run_checks --> classify --> decide
 ```
 
-Diagram files: [`artifacts/arch/architecture.svg`](artifacts/arch/architecture.svg) (components) and [`artifacts/arch/sequence.svg`](artifacts/arch/sequence.svg) (one invoice from upload to SAP or the exception queue).
+Diagram files: [`artifacts/arch/architecture.svg`](artifacts/arch/architecture.svg) (components: the LangGraph agent, AI services and guardrails, human-in-the-loop agents, data and operations) and [`artifacts/arch/sequence.svg`](artifacts/arch/sequence.svg) (one invoice from upload to SAP or the exception queue, including review, learning and the vendor loop).
 
 ## How it works, step by step
 What happens to one invoice, which part of the code does it, and with what technology.
@@ -247,7 +247,7 @@ What happens to one invoice, which part of the code does it, and with what techn
 | 7a | **Semantic line matching (optional)** | For service-code `OTHER` lines, proposes `SD_BOX_MAINT`, `LOCK_REPLACE`, `LOCK_INSPECT` or `OTHER` with confidence and reason. A proposal at ≥ 85% is applied and `line_items.semantic_match` passes; a lower-confidence service proposal stays `OTHER` and adds a REVIEW check that forces Need Review. Rules check quantity, rate and scope | `invoice/line_match.py`, `invoice/agent.py` | LLM with redacted text in untrusted `<line>` tags |
 | 8 | **Check** | 28 checks: quantities, prices, totals against the estimate, tax, supplier, dates, duplicates, file hash, bank change, injection text | `invoice/rules.py` | Deterministic Python |
 | 9 | **Classify** | Need Review → Work not done → Dispute → Authorised (first match wins), plus a reason with numbers | `invoice/rules.py` | Deterministic Python |
-| 10 | **Decision gate** | Pays automatically only if Authorised **and** every check passes **and** confidence ≥ 85% **and** amount ≤ $1,000 | `invoice/rules.py` (`decide`) | Deterministic Python |
+| 10 | **Decision gate** | Pays automatically only if Authorised **and** every check passes **and** confidence and amount are within the auto-pay policy (defaults 85% and $1,000; an admin can change them on the Automation dial, limit capped at $5,000) | `invoice/rules.py` (`decide`), `invoice/autopay.py` | Deterministic Python |
 | 11a | **Pay** (safe) | Builds the SAP payment request and submits it with a pay-once key | `invoice/payment.py` | JSON + `Idempotency-Key` header |
 | 11b | **Escalate** (not safe) | Emails the right contact, with a one-time vendor link, and queues the case | `invoice/agent.py`, `api/vendor.py` | Mock mailbox, hashed one-time tokens |
 | 11c | **Review agent (optional)** | On an exception case, the agent uses read-only tools including `search_policy`, works out the evidence-supported amount and recommends an action plus a vendor draft. Policy citations are checked against retrieved clauses. The vendor draft is rewritten by a writer model and graded by a fact check in code and a critic model, with up to 3 drafts and the template as fallback (`invoice/vendor_draft.py`); recommendation only. Works offline with a scripted planner | `invoice/review_agent.py`, `invoice/policy.py` | Groq gpt-oss-120b JSON tool loop (max 6 calls), scripted fallback |
