@@ -1,0 +1,5 @@
+title,category,priority,status,score,owner,summary
+Credential Stuffing Surge on Mobile API,Anomaly,critical,flagged,96,SOC Bot,12400 failed logins from 88 ASNs within 90 seconds targeting /v2/auth/token.
+Checkout Payment Gateway Timeout,Performance,high,open,84,Ops Team,Stripe webhook retries exceeded 15% threshold during flash traffic.
+Unencrypted S3 Export Bucket Detected,Compliance,critical,flagged,92,SecOps,Automated posture scan flagged public read ACL on analytics-exports-staging.
+Stale Feature Flags Cleanup,Optimization,low,resolved,38,DevEx,Removed 19 deprecated release flags reducing bundle size by 11%.
