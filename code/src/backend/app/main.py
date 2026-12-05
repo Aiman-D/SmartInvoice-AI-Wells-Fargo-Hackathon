@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import settings
-from app.api import health, items, ai, fraud, invoices, mock_integrations, ops, mcp
+from app.api import health, items, ai, fraud, invoices, mock_integrations, notifications, ops, mcp
 from app.core import middleware
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
@@ -46,6 +46,7 @@ app.include_router(items.router, prefix="/api")
 app.include_router(ai.router, prefix="/api")
 app.include_router(fraud.router, prefix="/api")
 app.include_router(invoices.router, prefix="/api")
+app.include_router(notifications.router, prefix="/api")
 app.include_router(mock_integrations.router, prefix="/api")
 app.include_router(ops.router, prefix="/api")
 app.include_router(mcp.router, prefix="/api")

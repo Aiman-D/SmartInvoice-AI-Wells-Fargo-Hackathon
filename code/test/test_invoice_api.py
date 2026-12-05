@@ -173,6 +173,33 @@ def test_mock_apis(client):
     assert client.get("/api/mock/mailbox").json()[0]["id"] == sent["id"]
 
 
+def test_mock_email_optional_to_cc_bcc_and_validation(client, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "EMAIL_TEST_RECIPIENT", "configured-test@company.example")
+
+    r_empty = client.post("/api/mock/email/send", json={"subject": "Empty recipients", "body": "Body"})
+    assert r_empty.status_code == 200, r_empty.text
+    assert r_empty.json()["to"] == "" and r_empty.json()["cc"] == [] and r_empty.json()["bcc"] == []
+
+    r_multi = client.post("/api/mock/email/send", json={
+        "to": "vendor@custom-domain.example",
+        "cc": "cc1@custom.example, cc2@custom.example",
+        "bcc": "bcc1@custom.example; bcc2@custom.example",
+        "subject": "Custom recipients",
+        "body": "Hello vendor",
+    })
+    assert r_multi.status_code == 200, r_multi.text
+    body = r_multi.json()
+    assert body["to"] == "vendor@custom-domain.example"
+    assert body["cc"] == ["cc1@custom.example", "cc2@custom.example"]
+    assert body["bcc"] == ["bcc1@custom.example", "bcc2@custom.example"]
+    assert "configured-test@company.example" not in str(body)
+
+    assert client.post("/api/mock/email/send", json={"to": "not-an-email", "subject": "s", "body": "b"}).status_code == 422
+    assert client.post("/api/mock/email/send", json={"cc": "good@a.com, bad_email", "subject": "s", "body": "b"}).status_code == 422
+    assert client.post("/api/mock/email/send", json={"bcc": ["bad@"], "subject": "s", "body": "b"}).status_code == 422
+
+
 # ---------------------------------------------------------------- notes_ai
 def _run(coro):
     return asyncio.run(coro)

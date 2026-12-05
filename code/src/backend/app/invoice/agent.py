@@ -29,6 +29,7 @@ from app.services.audit import audit_log
 from . import reference as ref
 from . import repository as repo
 from . import counterfactual
+from . import notifications
 from .documents import extract_invoice, extract_work_order, load_document, render_page_png
 from .notes_ai import analyse_notes
 from .outcome import write_outcome_xlsx
@@ -514,7 +515,8 @@ def _audit_pipeline(case: dict, p: dict, actor: str) -> None:
 
 async def _process_case(invoice_bytes: bytes, invoice_name: str, wo_bytes: Optional[bytes] = None,
                         wo_name: Optional[str] = None, use_ai: bool = True, actor: str = "system",
-                        prepared_by: Optional[str] = None, base_url: Optional[str] = None) -> dict:
+                        prepared_by: Optional[str] = None, base_url: Optional[str] = None,
+                        dedup_scope: Optional[str] = None, job_id: Optional[str] = None) -> dict:
     case_id = repo.next_case_id()
     prepared_by = prepared_by or "system"
     p = await _pipeline(case_id, invoice_bytes, invoice_name, wo_bytes, wo_name, use_ai)
@@ -529,7 +531,8 @@ async def _process_case(invoice_bytes: bytes, invoice_name: str, wo_bytes: Optio
                                                    "invoice_sha256": case["file_sha256"]["invoice"],
                                                    "prepared_by": prepared_by, "source": actor})
 
-    _act(case, p["wo"], p["inv"], p["decision"], p["cls"], p["checks"], p["location"], tr, base_url)
+    _act(case, p["wo"], p["inv"], p["decision"], p["cls"], p["checks"], p["location"], tr, base_url,
+         dedup_scope=dedup_scope, job_id=job_id)
     case["trace"] = tr.rows
     _audit_pipeline(case, p, actor)
     audit_log.log("invoice", f"{case_id} {p['inv_no'] or 'invoice'} -> {case['classification']} / {case['status']} "
@@ -540,10 +543,12 @@ async def _process_case(invoice_bytes: bytes, invoice_name: str, wo_bytes: Optio
 
 async def process_case(invoice_bytes: bytes, invoice_name: str, wo_bytes: Optional[bytes] = None,
                        wo_name: Optional[str] = None, use_ai: bool = True, actor: str = "system",
-                       prepared_by: Optional[str] = None, base_url: Optional[str] = None) -> dict:
+                       prepared_by: Optional[str] = None, base_url: Optional[str] = None,
+                       dedup_scope: Optional[str] = None, job_id: Optional[str] = None) -> dict:
     started = time.perf_counter()
     with ai_service.meter() as records:
-        case = await _process_case(invoice_bytes, invoice_name, wo_bytes, wo_name, use_ai, actor, prepared_by, base_url)
+        case = await _process_case(invoice_bytes, invoice_name, wo_bytes, wo_name, use_ai, actor, prepared_by,
+                                   base_url, dedup_scope=dedup_scope, job_id=job_id)
     case["cost"] = costs.summarize(records, case.get("trace") or [], (time.perf_counter() - started) * 1000)
     repo.save_case(case)
     return case
@@ -557,8 +562,51 @@ def _base_url(base_url: Optional[str]) -> str:
     return (base_url or os.environ.get("PUBLIC_BASE_URL") or "http://localhost:8000").rstrip("/")
 
 
+def _dispatch_case_email(case: dict, event_type: str, *, fallback_to: Optional[list[str]] = None,
+                         fallback_cc: Optional[list[str]] = None, preferred_attr: Optional[str] = None,
+                         extra: Optional[dict] = None, dedup_scope: Optional[str] = None,
+                         job_id: Optional[str] = None, sync_mock_mailbox: bool = True) -> dict:
+    rev_idx = len(case.get("revisions") or [])
+    if dedup_scope and dedup_scope.startswith("job:"):
+        dedup_key = notifications.make_dedup_key(dedup_scope)
+    else:
+        dedup_key = notifications.make_dedup_key(dedup_scope or case["id"], event_type, rev_idx)
+    notif = notifications.dispatch_notification(
+        event_type,
+        case=case,
+        case_id=case["id"],
+        job_id=job_id,
+        extra=extra,
+        fallback_mock_to=fallback_to,
+        fallback_mock_cc=fallback_cc,
+        preferred_attr=preferred_attr,
+        dedup_key=dedup_key,
+        actor="agent",
+        async_dispatch=(notifications.effective_provider() != "mock"),
+        sync_mock_mailbox=sync_mock_mailbox,
+    )
+    if sync_mock_mailbox and notif.get("id"):
+        case["exception_email"] = {
+            "id": notif.get("provider_message_id") or notif["id"],
+            "notification_id": notif["id"],
+            "to": (notif.get("to") or [""])[0] if len(notif.get("to") or []) == 1 else (notif.get("to") or []),
+            "cc": notif.get("cc") or [],
+            "subject": notif.get("subject", ""),
+            "body": notif.get("body_preview", ""),
+            "sent_at": notif.get("sent_at") or notif.get("updated_at"),
+            "kind": event_type,
+            "status": notif.get("status"),
+            "delivery_mode": notif.get("delivery_mode"),
+            "is_test": notif.get("is_test"),
+            "reason": notif.get("reason"),
+            "last_error": notif.get("last_error"),
+        }
+    return notif
+
+
 def _act(case: dict, wo: dict, inv: dict, decision: dict, cls: dict, checks: list, location: Optional[str],
-         tr: _Trace, base_url: Optional[str] = None) -> None:
+         tr: _Trace, base_url: Optional[str] = None, dedup_scope: Optional[str] = None,
+         job_id: Optional[str] = None) -> None:
     cid, label = case["id"], cls["classification"]
     lookups = {k: case["linked"][k] for k in ("supplier", "contract", "approval", "accounting")}
     if label == "Authorised":
@@ -571,24 +619,50 @@ def _act(case: dict, wo: dict, inv: dict, decision: dict, cls: dict, checks: lis
             tr.add("submit_to_sap", "sap.payment_requests.post", "ok",
                    f"Submitted straight through as {case['sap_submission']['id']} "
                    f"(Idempotency-Key {case['payment_request']['idempotencyKey']}).")
+            pay_notif = _dispatch_case_email(
+                case, "authorised_payment_ready",
+                fallback_to=[ref.contacts_for("AP Processor")[0]["email"]],
+                dedup_scope=dedup_scope, job_id=job_id, sync_mock_mailbox=False,
+            )
+            tr.add("notify_payment_ready", "notifications.dispatch",
+                   "ok" if pay_notif.get("status") in ("sent", "pending") else "warning",
+                   f"Payment ready notification {pay_notif.get('status')} ({pay_notif.get('delivery_mode')}).")
             return
         approver = (case["linked"]["approval"].get("approver") or [ref.contacts_for("AP Processor")[0]])[0]
-        subject = f"[{cid}] Approval required: invoice {val(inv.get('invoice_number'))} ({money(num(inv.get('total')))})"
-        body = (f"Case {cid} is Authorised but cannot be paid straight through.\n\nReasons:\n- "
-                + "\n- ".join(decision["reasons"]) + "\n\nA payment request is drafted and waits for your approval in the "
-                "SmartInvoice review queue. Nothing has been sent to SAP.")
-        _send(case, approver, [ref.contacts_for("AP Processor")[0]], subject, body, "approval_request")
+        ap_proc = ref.contacts_for("AP Processor")[0]
+        notif = _dispatch_case_email(
+            case, "human_review_required",
+            fallback_to=[approver["email"]], fallback_cc=[ap_proc["email"]],
+            preferred_attr="EMAIL_RECIPIENTS_APPROVERS",
+            dedup_scope=dedup_scope, job_id=job_id, sync_mock_mailbox=True,
+        )
         case["status"] = "pending_approval"
-        tr.add("request_approval", "mailbox.send", "ok", f"Payment drafted; approval email sent to {approver['email']}.")
+        st = notif.get("status")
+        tr.add("request_approval", "notifications.dispatch",
+               "ok" if st in ("sent", "pending") else "warning",
+               f"Payment drafted; approval notification {st}"
+               + (f" to {', '.join(notif.get('to') or [])}." if notif.get("to") else ".")
+               + (f" ({notif['last_error']})" if notif.get("last_error") else ""))
         return
     route = ref.responsible_contact(_issue_type(label, checks), location)
     token, expires = repo.create_vendor_token(cid)
     url = f"{_base_url(base_url)}/vendor-reply?token={token}"
-    subject, body = _compose_exception_email(cid, inv, wo, label, checks, cls["rationale"], url)
-    _send(case, route["to"], route["cc"], subject, body, "exception")
+    event_type = "human_review_required" if label == "Need Review" else "discrepancy_or_missing_info"
+    pref_attr = "EMAIL_RECIPIENTS_REVIEWERS" if label == "Need Review" else "EMAIL_RECIPIENTS_DISCREPANCY"
+    notif = _dispatch_case_email(
+        case, event_type,
+        fallback_to=[route["to"]["email"]], fallback_cc=[_email_addr(c) for c in route["cc"]],
+        preferred_attr=pref_attr, extra={"reply_url": url},
+        dedup_scope=dedup_scope, job_id=job_id, sync_mock_mailbox=True,
+    )
     case["vendor_reply"] = {"url": url, "status": "awaiting", "expires_at": expires}
     case["status"] = "exception"
-    tr.add("send_exception_email", "mailbox.send", "ok", f"Exception email sent to {route['to']['email']}.")
+    st = notif.get("status")
+    tr.add("send_exception_email", "notifications.dispatch",
+           "ok" if st in ("sent", "pending") else "warning",
+           f"Exception notification {st}"
+           + (f" to {', '.join(notif.get('to') or [])}." if notif.get("to") else ".")
+           + (f" ({notif['last_error']})" if notif.get("last_error") else ""))
 
 
 def _send(case: dict, to: dict, cc: list, subject: str, body: str, kind: str) -> None:
@@ -675,6 +749,16 @@ def decide_case(case_id: str, action: str, actor: str, classification: Optional[
         case["sap_submission"] = _submit_sap(case, actor)
         case["status"] = "approved"
         _log_override(case, actor, "approve", status, "approved", note)
+        notifications.dispatch_notification(
+            "authorised_payment_ready",
+            case=case,
+            case_id=case_id,
+            fallback_mock_to=[ref.contacts_for("AP Processor")[0]["email"]],
+            dedup_key=notifications.make_dedup_key(case_id, "authorised_payment_ready", "approved"),
+            actor=actor,
+            async_dispatch=(notifications.effective_provider() != "mock"),
+            sync_mock_mailbox=False,
+        )
     elif action == "reject":
         case["status"] = "rejected"
         _log_override(case, actor, "reject", status, "rejected", note)
@@ -706,7 +790,8 @@ def decide_case(case_id: str, action: str, actor: str, classification: Optional[
     return repo.save_case(case)
 
 
-def send_draft(case_id: str, actor: str, subject: str, body: str) -> dict:
+def send_draft(case_id: str, actor: str, subject: str, body: str,
+               is_test: bool = False, preview_confirmed: bool = True) -> dict:
     case = repo.get_case(case_id)
     if not case:
         raise CaseError(404, f"Case {case_id} not found")
@@ -716,17 +801,52 @@ def send_draft(case_id: str, actor: str, subject: str, body: str) -> dict:
 
     supplier = (case.get("linked") or {}).get("supplier") or {}
     exception_email = case.get("exception_email") or {}
-    to = supplier.get("billing_email") or supplier.get("email") or exception_email.get("to") or ""
+    mock_to = supplier.get("billing_email") or supplier.get("email") or exception_email.get("to") or ""
     edited = body.strip() != (investigation.get("vendor_message") or "").strip()
-    mail = repo.add_email(case_id, to, [], subject, body)
-    ts = mail["sent_at"]
-    case.setdefault("sent_drafts", []).append(
-        {"ts": ts, "actor": actor, "mail_id": mail["id"], "to": to, "subject": subject, "edited": edited})
-    repo.save_case(case)
-    _audit(case_id, actor, "draft_sent", {"mail_id": mail["id"], "to": to, "subject": subject,
-                                          "edited": edited, "approver": actor})
-    audit_log.log("invoice", f"{case_id} vendor draft sent by {actor} ({mail['id']})", actor)
-    return {"mail_id": mail["id"], "to": to, "subject": subject, "edited": edited, "sent_by": actor, "ts": ts}
+    try:
+        notif = notifications.dispatch_notification(
+            "review_agent_draft",
+            case=case,
+            case_id=case_id,
+            fallback_mock_to=[mock_to] if isinstance(mock_to, str) and mock_to else (mock_to if isinstance(mock_to, list) else None),
+            custom_subject=subject,
+            custom_body=body,
+            is_test=is_test,
+            preview_confirmed=preview_confirmed,
+            actor=actor,
+            async_dispatch=False,
+            sync_mock_mailbox=True,
+        )
+    except notifications.NotificationError as exc:
+        raise CaseError(exc.status, exc.message) from exc
+
+    ts = notif.get("sent_at") or notif.get("updated_at") or repo.now()
+    to_display = ", ".join(notif.get("to") or [])
+    mail_id = notif.get("provider_message_id") or notif.get("id")
+    if notif.get("status") == "sent":
+        case.setdefault("sent_drafts", []).append(
+            {"ts": ts, "actor": actor, "mail_id": mail_id, "notification_id": notif.get("id"),
+             "to": to_display, "subject": notif.get("subject", subject), "edited": edited,
+             "delivery_mode": notif.get("delivery_mode"), "is_test": bool(notif.get("is_test"))})
+        repo.save_case(case)
+        _audit(case_id, actor, "draft_sent", {"mail_id": mail_id, "notification_id": notif.get("id"),
+                                              "to": to_display, "subject": notif.get("subject", subject),
+                                              "edited": edited, "approver": actor,
+                                              "mode": notif.get("delivery_mode"), "is_test": bool(notif.get("is_test"))})
+        audit_log.log("invoice", f"{case_id} vendor draft sent by {actor} ({mail_id})", actor)
+    return {
+        "mail_id": mail_id,
+        "notification_id": notif.get("id"),
+        "to": to_display,
+        "subject": notif.get("subject", subject),
+        "edited": edited,
+        "sent_by": actor,
+        "ts": ts,
+        "status": notif.get("status"),
+        "delivery_mode": notif.get("delivery_mode"),
+        "is_test": bool(notif.get("is_test")),
+        "last_error": notif.get("last_error"),
+    }
 
 
 # ------------------------------------------------------------------ vendor reply loop
@@ -815,7 +935,8 @@ async def vendor_reply(token: str, message: str = "", corrected_invoice: Optiona
         repo.save_document(cid, "invoice", inv_name, inv_bytes)
         repo.register_file_hash(new["file_sha256"]["invoice"], cid, "invoice")
     _act(new, p["wo"], p["inv"], decision, p["cls"], p["checks"], p["location"], tr,
-         base_url or (case.get("vendor_reply") or {}).get("url", "").split("/vendor-reply")[0] or None)
+         base_url or (case.get("vendor_reply") or {}).get("url", "").split("/vendor-reply")[0] or None,
+         dedup_scope=f"{cid}:reply:{len(case.get('revisions') or []) + 1}")
     new["trace"] = (case.get("trace") or []) + tr.rows
     new["revisions"] = list(case.get("revisions") or []) + [{
         "ts": _ts(), "source": "vendor", "message": message, "previous_classification": prev_class,
