@@ -91,19 +91,73 @@ def _pdf_text_lines(reader: Any) -> tuple[list[dict], list[dict]]:
     return pages, lines
 
 
-def _preprocess(img):
-    """Greyscale, autocontrast, upscale x2 and threshold to help Tesseract on noisy scans."""
+def _runs(mask, k: int, axis: int):
+    """Pixels on a straight run of at least k dark pixels along axis (1 = horizontal, 0 = vertical)."""
+    import numpy as np
+    m = mask if axis == 1 else mask.T
+    if m.shape[1] < k:
+        return np.zeros_like(mask)
+    c = np.cumsum(np.pad(m, ((0, 0), (1, 0))).astype(np.int32), axis=1)
+    full = (c[:, k:] - c[:, :-k]) == k  # the window starting here is all dark
+    s = np.cumsum(np.pad(full, ((0, 0), (1, 0))).astype(np.int32), axis=1)
+    idx = np.arange(m.shape[1])
+    lo, hi = np.clip(idx - k + 1, 0, full.shape[1]), np.clip(idx + 1, 0, full.shape[1])
+    hit = (s[:, hi] - s[:, lo]) > 0  # pixel lies inside at least one all-dark window
+    return hit if axis == 1 else hit.T
+
+
+def _remove_rules(dark):
+    """Drop table borders and ruled lines from a binary image so Tesseract reads the cells between them.
+    Hand-drawn lines wobble, so each direction tolerates a 2 px drift. Letters are far shorter than the
+    run lengths used here, so text is kept."""
+    import numpy as np
+
+    def spread(a, axis, n):
+        out = a.copy()
+        for d in range(1, n + 1):
+            out |= np.roll(a, d, axis) | np.roll(a, -d, axis)
+        return out
+    h, w = dark.shape
+    horizontal = spread(_runs(spread(dark, 0, 2), max(40, w // 10), 1), 0, 1)
+    vertical = spread(_runs(spread(dark, 1, 2), max(40, h // 30), 0), 1, 1)
+    return dark & ~(horizontal | vertical)
+
+
+def _preprocess(img, clean: bool = False):
+    """Greyscale, autocontrast, upscale x2 and threshold; with clean, also remove table and ruled lines."""
+    import numpy as np
     from PIL import Image, ImageOps
     g = ImageOps.autocontrast(img.convert("L"))
     g = g.resize((g.width * 2, g.height * 2), Image.LANCZOS)
-    return g.point(lambda p: 255 if p > 150 else 0)
+    dark = np.array(g) < 150
+    if clean:
+        dark = _remove_rules(dark)
+    return Image.fromarray(np.where(dark, 0, 255).astype(np.uint8))
 
 
-def _ocr_lines(img, page_index: int) -> list[dict]:
+_SPECK = re.compile(r"[-_=.,:;~'`\"\u2014\u2013\u2018\u2019]+")
+
+
+def _drop_specks(words: list[dict]) -> list[dict]:
+    """Specks left where ruled lines crossed the writing come back as junk tokens at the ends of a line.
+    Trim, from either end, tokens made only of dashes, dots or underscores, and one- or two-character tokens
+    read below 30%. Tokens inside a line ("Branch - Vault") are kept. A count read below 30% at a line end is
+    not trusted: it is dropped, the count is then missing and the case goes to a person."""
+    def junk(w: dict) -> bool:
+        t = w["t"]
+        return bool(_SPECK.fullmatch(t)) or (len(t) <= 2 and w["c"] < 0.3)
+    while words and junk(words[-1]):
+        words = words[:-1]
+    while words and junk(words[0]):
+        words = words[1:]
+    return words
+
+
+def _ocr_lines(img, page_index: int, clean: bool = False) -> list[dict]:
     """OCR one PIL image into line dicts (words grouped by block/par/line)."""
     import pytesseract
     from pytesseract import Output
-    proc = _preprocess(img)
+    proc = _preprocess(img, clean)
     data = pytesseract.image_to_data(proc, output_type=Output.DICT, config="--psm 6")
     groups: dict[tuple, list[dict]] = {}
     for i, word in enumerate(data["text"]):
@@ -122,6 +176,10 @@ def _ocr_lines(img, page_index: int) -> list[dict]:
     out = []
     for words in groups.values():
         words.sort(key=lambda d: d["l"])
+        if clean:
+            words = _drop_specks(words)
+            if not words:
+                continue
         x0 = min(d["l"] for d in words); y0 = min(d["tp"] for d in words)
         x1 = max(d["l"] + d["w"] for d in words); y1 = max(d["tp"] + d["h"] for d in words)
         out.append({
@@ -197,6 +255,7 @@ def load_document(data: bytes, filename: str) -> dict:
             warnings.append(f"Could not read image: {type(exc).__name__}")
 
     ocr_used = False
+    clean_lines: list[dict] = []
     if kind != "text-pdf":
         if images:
             page_count = len(images)
@@ -210,6 +269,10 @@ def load_document(data: bytes, filename: str) -> dict:
                     ocr_used = True
                 except Exception as exc:
                     warnings.append(f"OCR failed on page {i + 1}: {type(exc).__name__}")
+                try:  # second reading with table borders and ruled lines removed (handwritten forms)
+                    clean_lines.extend(_ocr_lines(im, i, clean=True))
+                except Exception:  # noqa: BLE001 - the first reading still stands
+                    pass
             if ocr_used and not lines:
                 warnings.append("OCR found no text")
 
@@ -219,6 +282,7 @@ def load_document(data: bytes, filename: str) -> dict:
     return {
         "filename": filename, "kind": kind, "page_count": page_count, "pages": pages,
         "lines": lines, "text": "\n".join(ln["text"] for ln in lines),
+        "clean_lines": clean_lines,
         "quality": {"ocr_used": ocr_used, "ocr_available": ocr_available,
                     "mean_confidence": mean_conf, "warnings": warnings},
     }
@@ -442,8 +506,19 @@ def _line_items(d: _Doc) -> list[dict]:
     return items
 
 
+def _join_currency(toks: list[str]) -> list[str]:
+    """OCR often splits "$ 50.00" into two tokens; join a lone currency sign to the number after it."""
+    out: list[str] = []
+    for t in toks:
+        if out and out[-1] in ("$", "§") and re.match(r"^[0-9OIl]", t):
+            out[-1] = "$" + t
+        else:
+            out.append(t)
+    return out
+
+
 def _parse_item_row(r: dict) -> dict | None:
-    toks = r["text"].split()
+    toks = _join_currency(r["text"].split())
     num = re.compile(r"^(?:[$S§]?[0-9OIl][0-9OIl,]*(?:[.,][0-9Ol]{2})?|[—–-]{1,3})$")
     idx = next((i for i, t in enumerate(toks) if i >= 1 and num.match(t)
                 and re.search(r"[A-Za-z]{2}", " ".join(toks[:i]))), None)
@@ -503,7 +578,7 @@ def _annotations(d: _Doc, label: str) -> tuple[list[str], dict | None]:
 
 # --------------------------------------------------------------------------- public extractors
 
-def extract_work_order(doc: dict) -> dict:
+def _extract_work_order(doc: dict) -> dict:
     d = _Doc(doc)
     vname, vid = _vendor(d)
     desc_lines = d.section(H_DESC, [H_SCOPE, H_SITE])
@@ -563,7 +638,7 @@ def _bank_change_line(d: _Doc) -> dict | None:
     return None
 
 
-def extract_invoice(doc: dict) -> dict:
+def _extract_invoice(doc: dict) -> dict:
     d = _Doc(doc)
     vname, vid = _vendor(d)
     if vname["value"] is None:
@@ -642,3 +717,42 @@ def extract_invoice(doc: dict) -> dict:
 def _fix_digits_net(s: str) -> str:
     m = re.match(r"(?i)net\s*([0-9OIl]+)", s)
     return f"Net {_fix_digits(m.group(1))}" if m else s
+
+
+# ------------------------------------------------------------------ OCR reading choice
+def _table_adds_up(rec: dict, total_key: str) -> bool:
+    """The billing table is internally consistent: every row has qty x rate = amount and the rows sum to a
+    total printed on the document (not one we derived)."""
+    items, total = rec.get("line_items") or [], rec.get(total_key) or {}
+    if not items or total.get("value") is None or (total.get("source") or {}).get("method") == "derived":
+        return False
+    amounts = []
+    for i in items:
+        q, r, a = (i.get(k, {}).get("value") for k in ("qty", "unit_rate", "amount"))
+        if a is None:
+            return False
+        if q is not None and r is not None and abs(q * r - a) > 0.01:
+            return False
+        amounts.append(a)
+    return abs(sum(amounts) - total["value"]) <= 0.01
+
+
+def _best_reading(doc: dict, extract, total_key: str) -> dict:
+    """Use the normal OCR reading unless its table does not add up and the line-free reading's does."""
+    rec = extract(doc)
+    clean = doc.get("clean_lines") or []
+    if not clean or _table_adds_up(rec, total_key):
+        return rec
+    alt = extract({**doc, "lines": clean, "text": "\n".join(ln["text"] for ln in clean)})
+    if _table_adds_up(alt, total_key):
+        alt["ocr_reading"] = "table lines removed"
+        return alt
+    return rec
+
+
+def extract_work_order(doc: dict) -> dict:
+    return _best_reading(doc, _extract_work_order, "authorized_total")
+
+
+def extract_invoice(doc: dict) -> dict:
+    return _best_reading(doc, _extract_invoice, "total")

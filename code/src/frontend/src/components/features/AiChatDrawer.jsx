@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { MessageSquare, Send, X, Sparkles, Wrench, Lock } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { Button } from '../ui/Button';
 import { PolicyCitations } from '../invoice/PolicyCitations';
+import { EASE_OUT } from '../ui/motion';
 
 // Minimal, safe markdown for chat replies: **bold**, `code`, _italic_, "- " bullets, "> " quotes.
 // Builds React elements (no innerHTML), so model or document text can never inject markup.
@@ -87,33 +89,53 @@ export function AiChatDrawer({ contextSummary = '' }) {
     }
   };
 
-  if (!open) {
-    return (
-      <button
-        onClick={() => setOpen(true)}
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-md border border-line-strong bg-surface px-3.5 py-2 text-sm font-medium text-ink shadow-pop hover:bg-subtle"
-      >
-        <Sparkles className="h-4 w-4 text-accent" />
-        <span>Ask AI</span>
-      </button>
-    );
-  }
-
   return (
-    <div className="fixed bottom-5 right-5 z-40 flex h-[500px] w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-lg border border-line-strong bg-surface shadow-pop">
-      <div className="flex items-center justify-between border-b border-line bg-subtle px-4 py-3">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-accent" />
-          <span className="text-sm font-semibold text-ink">Ask AI</span>
+    <AnimatePresence initial={false} mode="wait">
+      {!open ? (
+        <motion.button
+          key="launcher"
+          type="button"
+          onClick={() => setOpen(true)}
+          initial={{ opacity: 0, y: 8, scale: 0.96 }}
+          animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.2, ease: EASE_OUT } }}
+          exit={{ opacity: 0, y: 8, scale: 0.96, transition: { duration: 0.12 } }}
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.97 }}
+          className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-navy-900 py-2.5 pl-3.5 pr-4 text-sm font-medium text-white shadow-pop ring-1 ring-white/10 transition-colors hover:bg-navy-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2"
+        >
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-brand-gradient">
+            <Sparkles className="h-3.5 w-3.5 text-white" />
+          </span>
+          <span>Ask AI</span>
+        </motion.button>
+      ) : (
+    <motion.div
+      key="panel"
+      role="dialog"
+      aria-label="Ask AI"
+      initial={{ opacity: 0, y: 16, scale: 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.24, ease: EASE_OUT } }}
+      exit={{ opacity: 0, y: 12, scale: 0.97, transition: { duration: 0.14, ease: 'easeIn' } }}
+      style={{ transformOrigin: 'bottom right' }}
+      className="fixed bottom-5 right-5 z-40 flex h-[min(540px,calc(100vh-6rem))] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-pop"
+    >
+      <div className="flex items-center justify-between bg-navy-gradient px-4 py-3 text-white">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-gradient shadow-inset-top">
+            <MessageSquare className="h-3.5 w-3.5 text-white" />
+          </span>
+          <span className="text-sm font-semibold">Ask AI</span>
           {scope && (
-            <span className="inline-flex items-center gap-1 rounded bg-surface px-1.5 py-0.5 text-2xs text-ink-3" title={`Tools: ${scope.tools.join(', ')}`}>
+            <span className="inline-flex items-center gap-1 rounded bg-white/10 px-1.5 py-0.5 text-2xs text-navy-100 ring-1 ring-inset ring-white/10" title={`Tools: ${scope.tools.join(', ')}`}>
               <Lock className="h-3 w-3" /> {scope.role} · {scope.tools.length} tools
             </span>
           )}
         </div>
         <button
+          type="button"
           onClick={() => setOpen(false)}
-          className="rounded-lg p-1 text-ink-3 hover:bg-subtle hover:text-ink"
+          aria-label="Close Ask AI"
+          className="rounded-md p-1.5 text-navy-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
         >
           <X className="h-4 w-4" />
         </button>
@@ -180,6 +202,8 @@ export function AiChatDrawer({ contextSummary = '' }) {
           <Send className="h-3.5 w-3.5" />
         </Button>
       </form>
-    </div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

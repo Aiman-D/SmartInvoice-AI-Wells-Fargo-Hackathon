@@ -19,6 +19,8 @@ from app.core.config import settings
 from app.services import ai_service
 
 from . import costs
+from . import learning
+from . import vendor_draft
 from . import policy
 from . import reference as ref
 from . import repository as repo
@@ -137,6 +139,15 @@ def tool_search_policy(case: dict, query: str = "", **_) -> dict:
     return {"query": query, "clauses": [{"id": c["id"], "title": c["title"], "text": c["text"]} for c in hits]}
 
 
+def tool_approver_precedents(case: dict, **_) -> dict:
+    """Past approver decisions on invoices with the same issues, within the admin's learning scope."""
+    sig = learning.signature(case.get("checks") or [], (case.get("notes_analysis") or {}).get("quantities"))
+    found = learning.matches(_vendor(case), sig)
+    return {"scope": learning.scope() if learning.enabled() else "off", "precedents": [
+        {k: p[k] for k in ("case_id", "vendor_id", "from_cls", "to_cls", "direction", "note")}
+        for p in found if p.get("case_id") != case.get("id")][:learning.MAX_PRECEDENTS]}
+
+
 TOOLS: dict[str, Callable[..., dict]] = {
     "case_facts": tool_case_facts,
     "contract_rates": tool_contract_rates,
@@ -145,6 +156,7 @@ TOOLS: dict[str, Callable[..., dict]] = {
     "vendor_track_record": tool_vendor_track_record,
     "document_evidence": tool_document_evidence,
     "search_policy": tool_search_policy,
+    "approver_precedents": tool_approver_precedents,
 }
 TOOL_HELP = {
     "case_facts": "classification, quantities requested/completed/billed, totals, failed checks",
@@ -154,6 +166,7 @@ TOOL_HELP = {
     "vendor_track_record": "how this vendor's past invoices were classified",
     "document_evidence": "args {\"field\": name}: the extracted value, confidence and source text",
     "search_policy": "args {\"query\": text}: AP policy and contract clauses (with IDs) that apply",
+    "approver_precedents": "how approvers decided earlier invoices with the same issues (learning scope set by admin)",
 }
 
 
@@ -171,6 +184,10 @@ def _summary(tool: str, out: dict) -> str:
         return f"{out['cases']} case(s) for {out['vendor_id']}: " + ", ".join(f"{k} {v}" for k, v in out["by_classification"].items())
     if tool == "search_policy":
         return ", ".join(c["id"] for c in out["clauses"]) or "No matching clause"
+    if tool == "approver_precedents":
+        p = out["precedents"]
+        return (f"{len(p)} precedent(s): " + "; ".join(f"{x['case_id']} {x['from_cls']} -> {x['to_cls']}" for x in p[:3])
+                if p else f"No similar past decisions ({out['scope'].replace('_', ' ')})")
     if tool == "document_evidence":
         return f"{out.get('field')}: {out.get('value')!r} ({out.get('method')}, {num(out.get('confidence')):.0%})"
     return ""
@@ -211,10 +228,8 @@ def allowed(case: dict, action: str, amount: dict) -> bool:
     return True
 
 
-def _vendor_message(case: dict, action: str, amount: dict) -> str:
-    inv, wo = _f(case, "invoice", "invoice_number"), _f(case, "work_order", "wo_number")
-    reasons = "\n".join(f"- {c['reason']}" for c in _bad(case)[:3])
-    ask = {
+def _ask_text(action: str, amount: dict) -> str:
+    return {
         "short_pay": f"We can pay {money(amount.get('amount'))}, the amount supported by the work order and completion "
                      f"notes. Please send a credit note for {money(amount.get('difference'))}.",
         "request_correction": "Please send a corrected invoice that matches the work order.",
@@ -224,8 +239,13 @@ def _vendor_message(case: dict, action: str, amount: dict) -> str:
         "reject": "We cannot pay this invoice as submitted.",
         "approve": "Your invoice has been approved for payment.",
     }[action]
+
+
+def _vendor_message(case: dict, action: str, amount: dict) -> str:
+    inv, wo = _f(case, "invoice", "invoice_number"), _f(case, "work_order", "wo_number")
+    reasons = "\n".join(f"- {c['reason']}" for c in _bad(case)[:3])
     return (f"Subject: Invoice {inv} for {wo}\n\nHello,\n\nRegarding invoice {inv} for work order {wo}:\n"
-            f"{reasons}\n\n{ask}\n\nAccounts Payable")
+            f"{reasons}\n\n{_ask_text(action, amount)}\n\nAccounts Payable")
 
 
 # ------------------------------------------------------------------ planners
@@ -241,6 +261,8 @@ def _scripted_plan(case: dict) -> list[tuple[str, dict, str]]:
         if b in ("completeness.scan_quality", "completeness.confidence", "work_order.exists"):
             plan.append(("document_evidence", {"field": "wo_reference"}, "See how the work-order reference was read."))
             break
+    if case.get("precedents"):
+        plan.append(("approver_precedents", {}, "Approvers decided similar invoices before; see how."))
     expected = rule_recommendation(case, tool_supported_amount(case))
     query = " ".join([ACTIONS[expected]] + [c.get("name", "") for c in _bad(case)[:2]])
     plan = plan[:MAX_STEPS - 2] + [("search_policy", {"query": query}, "Find the policy clauses that apply."),
@@ -337,13 +359,27 @@ async def investigate(case: dict, use_ai: bool = True) -> dict:
     summary = str((final or {}).get("summary") or "").strip()[:600] or (
         f"{ACTIONS[proposed]}. " + (f"The evidence supports {money(amount['amount'])} of {money(amount['billed'])} billed. "
                                     if amount.get("amount") is not None else "") + (case.get("rationale") or "")[:300])
+    template = _vendor_message(case, proposed, amount)
+    drafted = {"message": template, "source": "template", "rounds": [],
+               "note": "Standard template (no LLM configured)." if provider == "mock" else "Standard template."}
+    bad_ids = {c["id"] for c in _bad(case)}
+    if provider != "mock" and "security.injection" not in bad_ids:
+        async def gen(system: str, prompt: str) -> str:
+            return await ai_service.generate_llm_text(provider, system, prompt, json_mode=True)
+        facts = vendor_draft.facts_for(_f(case, "invoice", "invoice_number"), _f(case, "work_order", "wo_number"),
+                                       ACTIONS[proposed], _ask_text(proposed, amount),
+                                       [c["reason"][:220] for c in _bad(case)], amount)
+        drafted = await vendor_draft.refine(facts, proposed, template, gen)
+    elif "security.injection" in bad_ids:
+        drafted["note"] = "Standard template: the invoice contains instruction-like text, so no AI rewrite."
     return {
         "planner": planner, "steps": steps,
         "recommendation": proposed, "recommendation_label": ACTIONS[proposed],
         "summary": summary, "supported_amount": amount.get("amount"), "billed": num(_f(case, "invoice", "total")),
         "amount_basis": amount.get("basis"), "amount_lines": amount.get("lines", []),
         "guardrail": guard_note, "citations": citations, "citation_note": citation_note,
-        "vendor_message": _vendor_message(case, proposed, amount),
+        "vendor_message": drafted["message"],
+        "vendor_message_review": {k: drafted[k] for k in ("source", "rounds", "note")},
         "note": "Recommendation only. The agent cannot approve, pay or change the case; a person decides.",
     }
 

@@ -250,6 +250,18 @@ export function ReviewAgentPanel({ caseId, investigation, canRun, onDone, onErro
                     </Button>
                   </div>
                 </div>
+                {result.vendor_message_review && (
+                  <details className="text-2xs text-ink-3">
+                    <summary className="cursor-pointer">{result.vendor_message_review.note}</summary>
+                    <ul className="mt-1 space-y-0.5 pl-3">
+                      {(result.vendor_message_review.rounds || []).map((r) => (
+                        <li key={r.n}>
+                          Round {r.n} ({r.by}): {r.passed ? 'passed' : r.problems.join(' ')}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 {editing ? (
                   <div className="space-y-2">
                     <div>

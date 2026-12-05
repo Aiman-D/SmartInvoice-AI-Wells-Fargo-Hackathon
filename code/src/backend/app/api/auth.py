@@ -197,10 +197,14 @@ async def demo_switch(payload: DemoSwitchRequest):
 
 @router.get("/me")
 async def me(user: Dict[str, Any] = Depends(get_current_user)):
+    email = str(user.get("sub") or "").strip().lower()
+    db_user = get_user_by_email(email) if email else None
+    if db_user:
+        return _public_user(db_user)
     return {
         "email": user.get("sub"),
         "name": user.get("name"),
-        "role": user.get("role"),
+        "role": user.get("role", "user"),
         "org": user.get("org", "Workspace"),
     }
 

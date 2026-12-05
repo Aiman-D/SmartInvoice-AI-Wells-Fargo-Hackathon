@@ -168,7 +168,7 @@ export const LandingPage: React.FC = () => {
   const overviewDir = flipState?.dir ?? -1;
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden text-[#0F172A]">
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden text-ink">
       {/* Signature Light Water Ripple Canvas */}
       <WaterRippleCanvas />
 
@@ -214,16 +214,16 @@ export const LandingPage: React.FC = () => {
               transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
               className="max-w-xl text-center lg:text-left"
             >
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-slate-500">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-ink-3">
                 Invoice Validation &amp; Payment Control
               </p>
 
-              <h1 className="font-editorial mt-4 text-[38px] font-normal leading-[1.08] tracking-[-0.02em] text-slate-950 sm:text-[50px] lg:text-[56px]">
+              <h1 className="font-editorial mt-4 text-[38px] font-normal leading-[1.08] tracking-[-0.02em] text-ink sm:text-[50px] lg:text-[56px]">
                 Intelligent Invoice Validation.{' '}
-                <span className="italic text-slate-800">Payments You Can Trust.</span>
+                <span className="italic text-ink-2">Payments You Can Trust.</span>
               </h1>
 
-              <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-slate-600 sm:text-base mx-auto lg:mx-0">
+              <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-ink-2 sm:text-base mx-auto lg:mx-0">
                 Automate invoice processing with evidence-backed AI, deterministic validation, and
                 human-controlled payment decisions.
               </p>
@@ -235,7 +235,7 @@ export const LandingPage: React.FC = () => {
                   whileHover={prefersReducedMotion ? undefined : { y: -1.5 }}
                   whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
                   onClick={() => (user ? enterWorkspace() : openAuth('login'))}
-                  className="group inline-flex w-full items-center justify-center gap-2 rounded-full bg-slate-900 px-6 py-3 text-[13px] font-medium text-white shadow-[0_10px_24px_-8px_rgba(15,23,42,0.4)] transition-colors hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600/40 sm:w-auto"
+                  className="group inline-flex w-full items-center justify-center gap-2 rounded-full bg-navy-900 px-6 py-3 text-[13px] font-medium text-white shadow-raised transition-colors hover:bg-navy-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:w-auto"
                 >
                   <span>{user ? 'Open Workspace' : 'Access Platform'}</span>
                   <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
@@ -246,13 +246,13 @@ export const LandingPage: React.FC = () => {
                   whileHover={prefersReducedMotion ? undefined : { y: -1.5 }}
                   whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
                   onClick={handleExploreHowItWorks}
-                  className="inline-flex w-full items-center justify-center rounded-full border border-slate-900/15 bg-white/80 px-5 py-3 text-[13px] font-medium text-slate-700 backdrop-blur-sm transition-colors hover:border-slate-900/30 hover:bg-white hover:text-slate-950 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-600/40 sm:w-auto"
+                  className="inline-flex w-full items-center justify-center rounded-full border border-line-strong bg-surface/90 px-5 py-3 text-[13px] font-medium text-ink-2 backdrop-blur-sm transition-colors hover:border-ink/30 hover:bg-surface hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:w-auto"
                 >
                   Explore How It Works
                 </motion.button>
               </div>
 
-              <p className="mt-6 text-[11px] text-slate-400">
+              <p className="mt-6 text-[11px] text-ink-3">
                 Move or click across the canvas to ripple the surface.
               </p>
             </motion.div>
@@ -269,13 +269,13 @@ export const LandingPage: React.FC = () => {
       </main>
 
       {/* Minimal Security-Focused Footer */}
-      <footer className="relative z-10 border-t border-slate-900/[0.08] bg-white/50 backdrop-blur-sm">
+      <footer className="relative z-10 border-t border-line bg-surface/70 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-5 py-5 text-center sm:flex-row sm:px-8 sm:text-left">
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-            <Shield className="h-3.5 w-3.5 text-sky-700" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+            <Shield className="h-3.5 w-3.5 text-accent" />
             <span>SmartInvoice AI</span>
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-ink-3">
             Deterministic validation · Rule-based payment authorization · Explainable audit trails
           </p>
         </div>

@@ -256,12 +256,12 @@ export const WaterRippleCanvas: React.FC = () => {
               data[p + 2] = 255;
               data[p + 3] = Math.min(145, Math.round(specular * 135));
             } else {
-              // Crisp slate-cobalt refraction trough so waves read cleanly on light paper
+              // Sapphire-navy refraction trough matching Midnight ledger ink/accent
               const shadow = Math.min(1, -lightDot * 0.024);
-              data[p] = 15;
-              data[p + 1] = 65;
-              data[p + 2] = 135;
-              data[p + 3] = Math.min(76, Math.round(shadow * 72));
+              data[p] = 34;
+              data[p + 1] = 81;
+              data[p + 2] = 209;
+              data[p + 3] = Math.min(70, Math.round(shadow * 66));
             }
           }
         }
@@ -295,10 +295,10 @@ export const WaterRippleCanvas: React.FC = () => {
               const ringFade = baseAlpha * (1 - r * 0.28);
               if (ringFade <= 0.005) continue;
 
-              // Cool sapphire trough ring
+              // Sapphire trough ring
               ctx.beginPath();
               ctx.arc(pulse.x, pulse.y, ringRadius + 1.1, 0, Math.PI * 2);
-              ctx.strokeStyle = `rgba(14, 74, 146, ${ringFade * 0.42})`;
+              ctx.strokeStyle = `rgba(34, 81, 209, ${ringFade * 0.36})`;
               ctx.lineWidth = 1.6;
               ctx.stroke();
 
@@ -331,23 +331,23 @@ export const WaterRippleCanvas: React.FC = () => {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#EEF3F9]"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-canvas"
     >
-      {/* Cool porcelain-sky ambient palette so white crests and sapphire troughs both pop */}
+      {/* Warm ivory canvas with subtle sapphire & teal Midnight ledger ambient glow */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            'radial-gradient(ellipse 85% 60% at 52% -6%, rgba(186, 220, 254, 0.72), transparent 68%), radial-gradient(ellipse 65% 55% at 12% 84%, rgba(207, 232, 252, 0.62), transparent 66%), radial-gradient(ellipse 60% 50% at 88% 76%, rgba(219, 228, 244, 0.58), transparent 68%)',
+            'radial-gradient(ellipse 85% 60% at 52% -6%, rgba(34, 81, 209, 0.08), transparent 68%), radial-gradient(ellipse 65% 55% at 12% 84%, rgba(14, 124, 123, 0.07), transparent 66%), radial-gradient(ellipse 60% 50% at 88% 76%, rgba(231, 226, 217, 0.45), transparent 68%)',
         }}
       />
 
       {/* Subtle architectural hairline grid */}
       <div
-        className="absolute inset-0 opacity-[0.36]"
+        className="absolute inset-0 opacity-[0.42]"
         style={{
           backgroundImage:
-            'linear-gradient(to right, rgba(15, 35, 75, 0.045) 1px, transparent 1px), linear-gradient(to bottom, rgba(15, 35, 75, 0.045) 1px, transparent 1px)',
+            'linear-gradient(to right, rgba(11, 21, 48, 0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(11, 21, 48, 0.04) 1px, transparent 1px)',
           backgroundSize: '72px 72px',
           maskImage: 'radial-gradient(ellipse 80% 75% at 50% 42%, black 20%, transparent 100%)',
           WebkitMaskImage:

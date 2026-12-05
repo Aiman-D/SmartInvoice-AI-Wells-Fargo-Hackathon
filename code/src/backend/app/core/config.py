@@ -28,6 +28,16 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     MOCK_MODE: bool = False
     SQLITE_DB_PATH: str = str(_BACKEND_DIR / "data" / "app.db")
+    # Cloud database. Empty = local SQLite (offline tests, Docker). A postgres:// URL switches every table,
+    # including BetterAuth's, to Postgres. Remote hosts get TLS (sslmode=require) unless the URL says otherwise.
+    DATABASE_URL: str = ""
+    DATABASE_SCHEMA: str = "public"
+    DB_POOL_MIN: int = 1
+    DB_POOL_MAX: int = 10
+    DB_STATEMENT_TIMEOUT_MS: int = 15000
+    # Behind our own load balancer: take the client IP from the last X-Forwarded-For entry (added by the proxy,
+    # so a client cannot spoof it). Leave off when the app is reached directly.
+    TRUST_PROXY_HEADERS: bool = False
     STATIC_DIR: str = ""
 
     # Modular Feature Flags
