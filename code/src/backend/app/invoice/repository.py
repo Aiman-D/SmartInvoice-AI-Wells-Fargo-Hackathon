@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS invoice_cases (
 CREATE TABLE IF NOT EXISTS case_documents (
     case_id TEXT, doc TEXT, filename TEXT, data BLOB, PRIMARY KEY (case_id, doc));
 CREATE TABLE IF NOT EXISTS mailbox (
-    id TEXT PRIMARY KEY, case_id TEXT, to_addr TEXT, cc TEXT, subject TEXT, body TEXT, sent_at TEXT);
+    id TEXT PRIMARY KEY, case_id TEXT, to_addr TEXT, cc TEXT, bcc TEXT, subject TEXT, body TEXT, sent_at TEXT);
 CREATE TABLE IF NOT EXISTS sap_requests (
     id TEXT PRIMARY KEY, case_id TEXT, payload_json TEXT, status TEXT, submitted_at TEXT, idempotency_key TEXT);
 CREATE TABLE IF NOT EXISTS case_audit (
@@ -27,6 +27,18 @@ CREATE TABLE IF NOT EXISTS file_hashes (
     sha256 TEXT, case_id TEXT, doc TEXT, PRIMARY KEY (sha256, case_id, doc));
 CREATE TABLE IF NOT EXISTS vendor_tokens (
     token_hash TEXT PRIMARY KEY, case_id TEXT, created_at TEXT, expires_at TEXT, used_at TEXT);
+CREATE TABLE IF NOT EXISTS email_notifications (
+    id TEXT PRIMARY KEY, dedup_key TEXT, case_id TEXT, job_id TEXT, event_type TEXT NOT NULL,
+    reason TEXT NOT NULL, delivery_mode TEXT NOT NULL, is_test INTEGER NOT NULL DEFAULT 0,
+    provider TEXT NOT NULL, to_addrs TEXT NOT NULL, cc_addrs TEXT NOT NULL, subject TEXT NOT NULL,
+    body_preview TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 3, last_error TEXT, provider_message_id TEXT,
+    triggered_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sent_at TEXT);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_email_notifications_active_dedup
+    ON email_notifications(dedup_key) WHERE dedup_key IS NOT NULL AND status IN ('pending', 'sent');
+CREATE TABLE IF NOT EXISTS notification_policy (
+    event_type TEXT PRIMARY KEY, enabled INTEGER NOT NULL, recipients_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL, updated_by TEXT);
 """
 
 
@@ -40,6 +52,10 @@ def _conn():
     conn.executescript(SCHEMA)
     try:  # databases created before idempotency keys existed
         conn.execute("ALTER TABLE sap_requests ADD COLUMN idempotency_key TEXT")
+    except Exception:  # noqa: BLE001 - column already there
+        pass
+    try:  # databases created before mailbox BCC existed
+        conn.execute("ALTER TABLE mailbox ADD COLUMN bcc TEXT")
     except Exception:  # noqa: BLE001 - column already there
         pass
     return cm, conn
@@ -132,21 +148,23 @@ def get_document(case_id: str, doc: str) -> Optional[tuple[str, bytes]]:
     return (row[0], bytes(row[1])) if row else None
 
 
-def add_email(case_id: Optional[str], to: str, cc: list, subject: str, body: str) -> dict:
+def add_email(case_id: Optional[str], to: str, cc: list, subject: str, body: str,
+              bcc: Optional[list] = None) -> dict:
+    bcc_list = list(bcc or [])
     with session() as c:
         n = c.execute("SELECT COUNT(*) FROM mailbox").fetchone()[0] + 1
-        mail = {"id": f"MAIL-{n:04d}", "to": to, "cc": cc, "subject": subject, "body": body,
+        mail = {"id": f"MAIL-{n:04d}", "to": to, "cc": cc, "bcc": bcc_list, "subject": subject, "body": body,
                 "sent_at": now(), "case_id": case_id}
-        c.execute("INSERT INTO mailbox VALUES (?,?,?,?,?,?,?)",
-                  (mail["id"], case_id, to, json.dumps(cc), subject, body, mail["sent_at"]))
+        c.execute("INSERT INTO mailbox (id, case_id, to_addr, cc, bcc, subject, body, sent_at) VALUES (?,?,?,?,?,?,?,?)",
+                  (mail["id"], case_id, to, json.dumps(cc), json.dumps(bcc_list), subject, body, mail["sent_at"]))
     return mail
 
 
 def list_emails() -> list[dict]:
     with session() as c:
-        rows = c.execute("SELECT id, case_id, to_addr, cc, subject, body, sent_at FROM mailbox ORDER BY id DESC").fetchall()
-    return [{"id": r[0], "case_id": r[1], "to": r[2], "cc": json.loads(r[3] or "[]"), "subject": r[4],
-             "body": r[5], "sent_at": r[6]} for r in rows]
+        rows = c.execute("SELECT id, case_id, to_addr, cc, bcc, subject, body, sent_at FROM mailbox ORDER BY id DESC").fetchall()
+    return [{"id": r[0], "case_id": r[1], "to": r[2], "cc": json.loads(r[3] or "[]"),
+             "bcc": json.loads(r[4] or "[]"), "subject": r[5], "body": r[6], "sent_at": r[7]} for r in rows]
 
 
 def add_sap_request(case_id: Optional[str], payload: dict, idempotency_key: Optional[str] = None) -> dict:
@@ -188,7 +206,8 @@ def clear_cases() -> int:
     audit log is kept (it records the clear), and new case ids continue after the last audited one."""
     with session() as c:
         n = c.execute("SELECT COUNT(*) FROM invoice_cases WHERE status != 'reserved'").fetchone()[0]
-        for table in ("invoice_cases", "case_documents", "mailbox", "sap_requests", "file_hashes", "vendor_tokens"):
+        for table in ("invoice_cases", "case_documents", "mailbox", "sap_requests", "file_hashes",
+                      "vendor_tokens", "email_notifications"):
             c.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
     return n
 
@@ -303,3 +322,119 @@ def use_vendor_token(token: str) -> bool:
         cur = c.execute("UPDATE vendor_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL",
                         (now(), _token_hash(token)))
         return cur.rowcount == 1
+
+
+# ------------------------------------------------------------------ email notifications & policy
+def _notif_row(r) -> dict:
+    return {
+        "id": r[0], "dedup_key": r[1], "case_id": r[2], "job_id": r[3], "event_type": r[4],
+        "reason": r[5], "delivery_mode": r[6], "is_test": bool(r[7]), "provider": r[8],
+        "to": json.loads(r[9] or "[]"), "cc": json.loads(r[10] or "[]"),
+        "subject": r[11], "body_preview": r[12], "status": r[13], "attempts": r[14],
+        "max_attempts": r[15], "last_error": r[16], "provider_message_id": r[17],
+        "triggered_by": r[18], "created_at": r[19], "updated_at": r[20], "sent_at": r[21],
+    }
+
+
+_NOTIF_COLS = (
+    "id, dedup_key, case_id, job_id, event_type, reason, delivery_mode, is_test, provider, "
+    "to_addrs, cc_addrs, subject, body_preview, status, attempts, max_attempts, last_error, "
+    "provider_message_id, triggered_by, created_at, updated_at, sent_at"
+)
+
+
+def create_notification(rec: dict) -> dict:
+    stamp = now()
+    with session() as c:
+        row = c.execute("SELECT MAX(CAST(SUBSTR(id, 5) AS INTEGER)) FROM email_notifications").fetchone()
+        nid = rec.get("id") or f"NTF-{(row[0] or 0) + 1:04d}"
+        c.execute(
+            f"INSERT INTO email_notifications ({_NOTIF_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                nid, rec.get("dedup_key"), rec.get("case_id"), rec.get("job_id"), rec["event_type"],
+                rec["reason"], rec["delivery_mode"], int(bool(rec.get("is_test"))), rec["provider"],
+                json.dumps(rec.get("to") or []), json.dumps(rec.get("cc") or []),
+                rec["subject"], rec["body_preview"], rec["status"], int(rec.get("attempts") or 0),
+                int(rec.get("max_attempts") or 3), rec.get("last_error"), rec.get("provider_message_id"),
+                rec.get("triggered_by"), rec.get("created_at") or stamp, rec.get("updated_at") or stamp,
+                rec.get("sent_at"),
+            ),
+        )
+        saved = c.execute(f"SELECT {_NOTIF_COLS} FROM email_notifications WHERE id=?", (nid,)).fetchone()
+    return _notif_row(saved)
+
+
+def update_notification(notification_id: str, **fields) -> Optional[dict]:
+    if not fields:
+        return get_notification(notification_id)
+    col_map = {"to": ("to_addrs", json.dumps), "cc": ("cc_addrs", json.dumps), "is_test": ("is_test", int)}
+    sets, vals = ["updated_at=?"], [now()]
+    for k, v in fields.items():
+        if k in col_map:
+            col, fn = col_map[k]
+            sets.append(f"{col}=?")
+            vals.append(fn(v))
+        else:
+            sets.append(f"{k}=?")
+            vals.append(v)
+    vals.append(notification_id)
+    with session() as c:
+        c.execute(f"UPDATE email_notifications SET {', '.join(sets)} WHERE id=?", vals)
+        row = c.execute(f"SELECT {_NOTIF_COLS} FROM email_notifications WHERE id=?", (notification_id,)).fetchone()
+    return _notif_row(row) if row else None
+
+
+def get_notification(notification_id: str) -> Optional[dict]:
+    with session() as c:
+        row = c.execute(f"SELECT {_NOTIF_COLS} FROM email_notifications WHERE id=?", (notification_id,)).fetchone()
+    return _notif_row(row) if row else None
+
+
+def get_active_notification_by_dedup(dedup_key: str) -> Optional[dict]:
+    if not dedup_key:
+        return None
+    with session() as c:
+        row = c.execute(
+            f"SELECT {_NOTIF_COLS} FROM email_notifications "
+            "WHERE dedup_key=? AND status IN ('pending', 'sent') ORDER BY created_at DESC LIMIT 1",
+            (dedup_key,),
+        ).fetchone()
+    return _notif_row(row) if row else None
+
+
+def list_notifications(case_id: Optional[str] = None, status: Optional[str] = None, limit: int = 100) -> list[dict]:
+    clauses, args = [], []
+    if case_id:
+        clauses.append("case_id=?")
+        args.append(case_id)
+    if status:
+        clauses.append("status=?")
+        args.append(status)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with session() as c:
+        rows = c.execute(
+            f"SELECT {_NOTIF_COLS} FROM email_notifications {where} ORDER BY created_at DESC, id DESC LIMIT ?",
+            args + [max(1, min(int(limit), 1000))],
+        ).fetchall()
+    return [_notif_row(r) for r in rows]
+
+
+def get_policy_overrides() -> dict[str, dict]:
+    with session() as c:
+        rows = c.execute("SELECT event_type, enabled, recipients_json, updated_at, updated_by FROM notification_policy").fetchall()
+    return {
+        r[0]: {"enabled": bool(r[1]), "recipients": json.loads(r[2] or "[]"), "updated_at": r[3], "updated_by": r[4]}
+        for r in rows
+    }
+
+
+def save_policy_override(event_type: str, enabled: bool, recipients: list[str], actor: str) -> dict:
+    stamp = now()
+    with session() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO notification_policy (event_type, enabled, recipients_json, updated_at, updated_by) "
+            "VALUES (?,?,?,?,?)",
+            (event_type, int(bool(enabled)), json.dumps(recipients), stamp, actor),
+        )
+    return {"event_type": event_type, "enabled": bool(enabled), "recipients": recipients,
+            "updated_at": stamp, "updated_by": actor}
