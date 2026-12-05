@@ -134,6 +134,17 @@ def test_job_history_is_persisted_and_admin_only(client):
     assert client.get("/api/ops/jobs/history?kind=nope", headers=admin).status_code == 422
 
 
+def test_last_job_runs_overall_and_per_kind(client):
+    from app.invoice import repository as repo
+    repo.save_job_run({"id": "JOB-b1", "kind": "bench", "status": "done", "actor": "a@x",
+                       "finished_at": "2026-02-01T00:00:00Z", "total": 200, "done": 200, "p95_ms": 70.0, "params": {"n": 200}})
+    repo.save_job_run({"id": "JOB-s1", "kind": "samples", "status": "done", "actor": "a@x",
+                       "finished_at": "2026-02-02T00:00:00Z", "total": 20, "done": 20, "params": {"use_ai": True}})
+    d = client.get("/api/ops/jobs/last").json()
+    assert d["last"]["id"] == "JOB-s1" and "actor" not in d["last"]
+    assert d["by_kind"]["bench"]["id"] == "JOB-b1" and d["by_kind"]["bench"]["params"] == {"n": 200}
+
+
 @needs_samples
 def test_insights_curve_and_hours_formula(client):
     wos = _text_wos(3)

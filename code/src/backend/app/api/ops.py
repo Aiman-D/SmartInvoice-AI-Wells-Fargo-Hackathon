@@ -41,6 +41,12 @@ def list_jobs():
     return jobs.list_jobs(10)
 
 
+@router.get("/jobs/last")
+def last_job_runs():
+    """Last finished job overall and per kind, so the Scale page can show results after a reload."""
+    return jobs.last_runs()
+
+
 @router.get("/jobs/history")
 def job_history(kind: Optional[str] = Query(None, pattern="^(samples|bench)$"),
                 limit: int = Query(50, ge=1, le=500),
