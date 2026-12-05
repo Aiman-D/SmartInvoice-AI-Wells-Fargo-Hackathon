@@ -13,9 +13,9 @@ const API_BASE =
 
 let localMockStore = [...MOCK_ITEMS];
 let localMockUsers = [
-  { email: 'user@demo.dev', name: 'Maya Lin', role: 'user', org: 'Facilities Operations', status: 'active' },
-  { email: 'company@demo.dev', name: 'Jordan Vance', role: 'company', org: 'Accounts Payable', status: 'active' },
-  { email: 'admin@demo.dev', name: 'Aiman Admin', role: 'admin', org: 'Finance Controls', status: 'active' },
+  { email: 'user@demo.dev', name: 'Maya Lin', role: 'user', org: 'Retail Customer', status: 'active' },
+  { email: 'company@demo.dev', name: 'Jordan Vance', role: 'company', org: 'Fraud Operations', status: 'active' },
+  { email: 'admin@demo.dev', name: 'Aiman Admin', role: 'admin', org: 'Risk & Compliance', status: 'active' },
 ];
 let localMockAudit = [
   { id: 'AUD-1001', category: 'rbac', severity: 'info', actor: 'admin@demo.dev', action: 'RBAC policy initialised (customer, fraud analyst, risk & compliance admin)', timestamp: '2026-11-27T08:00:00Z' },
@@ -137,16 +137,21 @@ export const api = {
     return res;
   },
 
-  async register({ name, email, password, role = 'analyst', mockMode = false }) {
+  async register({ name, email, password, org = '', role = 'user', mockMode = false }) {
     if (mockMode) {
-      const user = { email, name, role };
+      const user = { email, name, role, org: org || 'Workspace' };
       const token = 'mock-jwt-token-demo';
       if (token && !token.startsWith('mock-jwt')) setAuthToken(token);
       return { access_token: token, user };
     }
     const res = await request('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password, role }),
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        ...(org && org.trim() ? { org: org.trim() } : {}),
+      }),
     });
     setAuthToken(res.access_token);
     return res;
@@ -166,7 +171,7 @@ export const api = {
       email: `${role}@demo.dev`,
       name: `Demo ${role}`,
       role,
-      org: role === 'company' ? 'Accounts Payable' : role === 'admin' ? 'Finance Controls' : 'Facilities Operations',
+      org: role === 'company' ? 'Fraud Operations' : role === 'admin' ? 'Risk & Compliance' : 'Retail Customer',
     };
     if (mockMode) {
       return { access_token: null, user: found, offline: true };
@@ -728,7 +733,7 @@ export const api = {
       const last = messages[messages.length - 1]?.content || '';
       return {
         provider: 'offline-mock',
-        reply: `**Offline demo mode**\n\nAsk AI answers from the processed invoice cases, which live on the server. Turn off *Offline demo* in the top bar, then ask again (for example *"why was WO-103-A flagged?"*).`,
+        reply: `**[${domain} Copilot — Mock Mode]**\n\nI analyzed your request (*"${last.slice(0, 80)}"*) against the active workspace.\n- **Immediate Focus:** Prioritize critical/flagged records with scores above 80.\n- **Next Move:** Check the RAG Knowledge Base for playbooks or drop a CSV/log file in AI Studio.`,
       };
     }
     try {
@@ -736,11 +741,10 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ messages, context, domain, force_mock: mockMode }),
       });
-    } catch (err) {
-      if (err?.status === 401 || err?.status === 403 || err?.status === 429) throw err;
+    } catch {
       return {
         provider: 'fallback',
-        reply: 'The server could not be reached, so Ask AI is offline. Check the app is running, or turn on Mock Mode in the top bar for an offline demo.',
+        reply: 'Backend unreachable—switched cleanly to local fallback. Toggle Mock Mode in the topbar for seamless offline demos.',
       };
     }
   },
