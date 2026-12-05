@@ -1,0 +1,97 @@
+"""Operations endpoints: background jobs, metrics snapshot, automation-dial insights, architecture notes."""
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+
+from app.core import metrics
+from app.core.config import settings
+from app.core.security import require_roles_if_rbac
+from app.invoice import cache, insights, jobs
+
+router = APIRouter(prefix="/ops", tags=["ops"])
+root_router = APIRouter(tags=["ops"])  # mounted without /api so Prometheus can scrape /metrics
+
+
+class JobIn(BaseModel):
+    kind: str
+    n: Optional[int] = Field(None, ge=1, le=jobs.MAX_N)
+    include_scans: bool = False
+    use_ai: bool = False
+    workers: Optional[int] = Field(None, ge=1, le=16)
+    wos: Optional[list[str]] = None
+
+
+@router.post("/jobs", status_code=202)
+def create_job(body: JobIn, user=Depends(require_roles_if_rbac("company", "admin"))):
+    actor = (user or {}).get("email") or (user or {}).get("sub") or "system"
+    params = body.model_dump(exclude_none=True)
+    kind = params.pop("kind")
+    try:
+        return jobs.start_job(kind, params, actor)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(501, str(exc))
+
+
+@router.get("/jobs")
+def list_jobs():
+    return jobs.list_jobs(10)
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str):
+    job = jobs.get_job(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    return job
+
+
+@router.get("/metrics")
+def metrics_snapshot():
+    return metrics.snapshot()
+
+
+@router.get("/insights")
+def get_insights(threshold: float = Query(settings.CONFIDENCE_THRESHOLD, ge=0.0, le=1.0),
+                 auto_limit: float = Query(1000.0, ge=0)):
+    return insights.compute(threshold, auto_limit)
+
+
+@router.get("/architecture")
+def architecture():
+    return {
+        "summary": "Stateless FastAPI workers over SQLite today; each control below maps to a production component.",
+        "bench_available": jobs.bench_available(),
+        "settings": {"workers": settings.INVOICE_WORKERS, "rate_limit_ai_per_min": settings.RATE_LIMIT_AI_PER_MIN,
+                     "max_job_size": jobs.MAX_N, "confidence_threshold": settings.CONFIDENCE_THRESHOLD},
+        "controls": [
+            {"name": "Content-hash document cache", "status": "implemented",
+             "detail": "sha256(file) + extractor version keys parsed text/OCR in an LRU and SQLite; repeats skip OCR.",
+             "production": "Redis or object store keyed by the same hash."},
+            {"name": "Parallel workers", "status": "implemented",
+             "detail": f"Thread pool of {settings.INVOICE_WORKERS} per job; one job runs at a time, others queue.",
+             "production": "Queue (SQS/Kafka) feeding autoscaled worker pods."},
+            {"name": "Progress and throughput tracking", "status": "implemented",
+             "detail": "Jobs expose done/total, throughput per minute and p50/p95 latency for polling.",
+             "production": "Same job API, state in a shared store."},
+            {"name": "Rate limiting", "status": "implemented",
+             "detail": "Per-IP fixed windows on auth, AI, vendor-reply and job endpoints; 429 with Retry-After.",
+             "production": "API gateway limits plus shared counters across replicas."},
+            {"name": "Metrics", "status": "implemented",
+             "detail": "Prometheus text at /metrics: request counters, latency histogram, cases by route, cache hits.",
+             "production": "Prometheus + Grafana alerts on error rate, queue depth, p95."},
+            {"name": "Idempotent payments", "status": "implemented",
+             "detail": "Idempotency-Key on SAP submission so retries never double-pay.",
+             "production": "Same key honoured by the real SAP API."},
+            {"name": "Database", "status": "demo",
+             "detail": "SQLite with WAL and a single write lock.", "production": "PostgreSQL with connection pooling."},
+        ],
+    }
+
+
+@root_router.get("/metrics", response_class=PlainTextResponse, include_in_schema=False)
+def prometheus():
+    return PlainTextResponse(metrics.render_prometheus(), media_type="text/plain; version=0.0.4")

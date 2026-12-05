@@ -1,0 +1,2 @@
+# Python dependencies live with the backend; this file lets `pip install -r requirements.txt` work from the repo root.
+-r code/src/backend/requirements.txt

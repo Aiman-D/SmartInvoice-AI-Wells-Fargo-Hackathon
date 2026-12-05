@@ -1,0 +1,293 @@
+"""SQLite persistence for UC05 cases, stored documents, the mock mailbox and mock SAP requests."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+from datetime import datetime, timezone
+from typing import Optional
+
+from app.services.db import db_session
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS invoice_cases (
+    id TEXT PRIMARY KEY, wo_number TEXT, invoice_number TEXT, status TEXT, classification TEXT,
+    route TEXT, confidence REAL, amount REAL, data_json TEXT NOT NULL, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS case_documents (
+    case_id TEXT, doc TEXT, filename TEXT, data BLOB, PRIMARY KEY (case_id, doc));
+CREATE TABLE IF NOT EXISTS mailbox (
+    id TEXT PRIMARY KEY, case_id TEXT, to_addr TEXT, cc TEXT, subject TEXT, body TEXT, sent_at TEXT);
+CREATE TABLE IF NOT EXISTS sap_requests (
+    id TEXT PRIMARY KEY, case_id TEXT, payload_json TEXT, status TEXT, submitted_at TEXT, idempotency_key TEXT);
+CREATE TABLE IF NOT EXISTS case_audit (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, case_id TEXT, ts TEXT, actor TEXT, event TEXT, detail_json TEXT,
+    prev_hash TEXT, hash TEXT);
+CREATE TABLE IF NOT EXISTS file_hashes (
+    sha256 TEXT, case_id TEXT, doc TEXT, PRIMARY KEY (sha256, case_id, doc));
+CREATE TABLE IF NOT EXISTS vendor_tokens (
+    token_hash TEXT PRIMARY KEY, case_id TEXT, created_at TEXT, expires_at TEXT, used_at TEXT);
+"""
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _conn():
+    cm = db_session()
+    conn = cm.__enter__()
+    conn.executescript(SCHEMA)
+    try:  # databases created before idempotency keys existed
+        conn.execute("ALTER TABLE sap_requests ADD COLUMN idempotency_key TEXT")
+    except Exception:  # noqa: BLE001 - column already there
+        pass
+    return cm, conn
+
+
+class _Session:
+    """db_session plus our tables (CREATE IF NOT EXISTS is cheap)."""
+    def __enter__(self):
+        self.cm, self.conn = _conn()
+        return self.conn
+
+    def __exit__(self, *exc):
+        return self.cm.__exit__(*exc)
+
+
+def session() -> _Session:
+    return _Session()
+
+
+def next_case_id() -> str:
+    """Reserve the next id by inserting a placeholder row inside the (globally locked) session, so
+    parallel workers can never receive the same id. save_case later replaces the placeholder."""
+    with session() as c:
+        row = c.execute("SELECT MAX(CAST(SUBSTR(id, 6) AS INTEGER)) FROM invoice_cases").fetchone()
+        cid = f"CASE-{(row[0] or 0) + 1:04d}"
+        stamp = now()
+        c.execute("INSERT INTO invoice_cases (id, status, data_json, created_at, updated_at) VALUES (?,?,?,?,?)",
+                  (cid, "reserved", "{}", stamp, stamp))
+    return cid
+
+
+def _val(case: dict, name: str):
+    f = (case.get("invoice") or {}).get("fields", {}).get(name)
+    return f.get("value") if isinstance(f, dict) else None
+
+
+def save_case(case: dict) -> dict:
+    case["updated_at"] = now()
+    case.setdefault("created_at", case["updated_at"])
+    wo = ((case.get("work_order") or {}).get("fields", {}).get("wo_number") or {}).get("value") \
+        or _val(case, "wo_reference")
+    total = _val(case, "total")
+    with session() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO invoice_cases (id, wo_number, invoice_number, status, classification, route,"
+            " confidence, amount, data_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (case["id"], wo, _val(case, "invoice_number"), case["status"], case["classification"],
+             (case.get("decision") or {}).get("route"), case.get("confidence"),
+             float(total) if isinstance(total, (int, float)) else None,
+             json.dumps(case), case["created_at"], case["updated_at"]))
+    return case
+
+
+def get_case(case_id: str) -> Optional[dict]:
+    with session() as c:
+        row = c.execute("SELECT data_json FROM invoice_cases WHERE id=? AND status != 'reserved'", (case_id,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def list_cases(status: Optional[str] = None) -> list[dict]:
+    sql, args = "SELECT data_json FROM invoice_cases WHERE status != 'reserved'", ()
+    if status:
+        sql, args = sql + " AND status=?", (status,)
+    with session() as c:
+        rows = c.execute(sql + " ORDER BY id DESC", args).fetchall()
+    return [json.loads(r[0]) for r in rows]
+
+
+def history_rows() -> list[dict]:
+    """Light rows used by the duplicate checks."""
+    with session() as c:
+        rows = c.execute("SELECT id, wo_number, invoice_number, amount, status, updated_at FROM invoice_cases"
+                            " WHERE status != 'reserved'").fetchall()
+    return [{"id": r[0], "wo_number": r[1], "invoice_number": r[2], "amount": r[3] or 0.0,
+             "status": r[4], "paid_on": r[5]} for r in rows]
+
+
+def save_document(case_id: str, doc: str, filename: str, data: bytes) -> None:
+    with session() as c:
+        c.execute("INSERT OR REPLACE INTO case_documents (case_id, doc, filename, data) VALUES (?,?,?,?)",
+                  (case_id, doc, filename, data))
+
+
+def get_document(case_id: str, doc: str) -> Optional[tuple[str, bytes]]:
+    with session() as c:
+        row = c.execute("SELECT filename, data FROM case_documents WHERE case_id=? AND doc=?",
+                        (case_id, doc)).fetchone()
+    return (row[0], bytes(row[1])) if row else None
+
+
+def add_email(case_id: Optional[str], to: str, cc: list, subject: str, body: str) -> dict:
+    with session() as c:
+        n = c.execute("SELECT COUNT(*) FROM mailbox").fetchone()[0] + 1
+        mail = {"id": f"MAIL-{n:04d}", "to": to, "cc": cc, "subject": subject, "body": body,
+                "sent_at": now(), "case_id": case_id}
+        c.execute("INSERT INTO mailbox VALUES (?,?,?,?,?,?,?)",
+                  (mail["id"], case_id, to, json.dumps(cc), subject, body, mail["sent_at"]))
+    return mail
+
+
+def list_emails() -> list[dict]:
+    with session() as c:
+        rows = c.execute("SELECT id, case_id, to_addr, cc, subject, body, sent_at FROM mailbox ORDER BY id DESC").fetchall()
+    return [{"id": r[0], "case_id": r[1], "to": r[2], "cc": json.loads(r[3] or "[]"), "subject": r[4],
+             "body": r[5], "sent_at": r[6]} for r in rows]
+
+
+def add_sap_request(case_id: Optional[str], payload: dict, idempotency_key: Optional[str] = None) -> dict:
+    """Mock SAP intake. A repeated Idempotency-Key returns the original id with DUPLICATE_IGNORED and
+    never creates a second record."""
+    key = idempotency_key or (payload or {}).get("idempotencyKey")
+    with session() as c:
+        if key:
+            old = c.execute("SELECT id, submitted_at FROM sap_requests WHERE idempotency_key=?", (key,)).fetchone()
+            if old:
+                return {"id": old[0], "status": "DUPLICATE_IGNORED", "submitted_at": old[1], "idempotency_key": key}
+        n = c.execute("SELECT COUNT(*) FROM sap_requests").fetchone()[0] + 1
+        rec = {"id": f"SAP-{200000 + n}", "status": "RECEIVED", "submitted_at": now()}
+        c.execute("INSERT INTO sap_requests (id, case_id, payload_json, status, submitted_at, idempotency_key)"
+                  " VALUES (?,?,?,?,?,?)",
+                  (rec["id"], case_id, json.dumps(payload), rec["status"], rec["submitted_at"], key))
+    return rec
+
+
+def list_sap_requests() -> list[dict]:
+    with session() as c:
+        rows = c.execute("SELECT id, case_id, payload_json, status, submitted_at, idempotency_key FROM sap_requests ORDER BY id DESC").fetchall()
+    return [{"id": r[0], "case_id": r[1], "payload": json.loads(r[2]), "status": r[3],
+             "submitted_at": r[4], "idempotency_key": r[5]} for r in rows]
+
+
+# ------------------------------------------------------------------ file-hash duplicate detection
+def sha256_hex(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def register_file_hash(sha: str, case_id: str, doc: str = "invoice") -> None:
+    with session() as c:
+        c.execute("INSERT OR IGNORE INTO file_hashes (sha256, case_id, doc) VALUES (?,?,?)", (sha, case_id, doc))
+
+
+def find_hash_duplicates(sha: str, exclude_case: Optional[str] = None) -> list[str]:
+    """Other non-rejected cases whose invoice file has exactly these bytes."""
+    with session() as c:
+        rows = c.execute(
+            "SELECT h.case_id FROM file_hashes h JOIN invoice_cases i ON i.id = h.case_id "
+            "WHERE h.sha256=? AND h.doc='invoice' AND i.status != 'rejected' AND h.case_id != ? ORDER BY h.case_id",
+            (sha, exclude_case or "")).fetchall()
+    return [r[0] for r in rows]
+
+
+# ------------------------------------------------------------------ tamper-evident audit ledger
+GENESIS = "0" * 64
+_PHONE = re.compile(r"(?:\+?\d{1,2}[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}")
+
+
+def _redact(value):
+    if isinstance(value, str):
+        return _PHONE.sub("[phone redacted]", value)
+    if isinstance(value, dict):
+        return {k: _redact(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact(v) for v in value]
+    return value
+
+
+def _entry_hash(prev_hash: str, case_id, ts, actor, event, detail_json: str) -> str:
+    canonical = json.dumps([case_id, ts, actor, event, json.loads(detail_json)], sort_keys=True,
+                           separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256((prev_hash + canonical).encode("utf-8")).hexdigest()
+
+
+def audit_append(case_id: Optional[str], actor: str, event: str, detail: Optional[dict] = None) -> dict:
+    """Append one row; its hash covers the previous row's hash, so any later edit breaks the chain."""
+    detail_json = json.dumps(_redact(detail or {}), sort_keys=True, default=str)
+    ts = now()
+    with session() as c:  # db_session holds a global lock, so the read-then-insert is atomic
+        last = c.execute("SELECT hash FROM case_audit ORDER BY seq DESC LIMIT 1").fetchone()
+        prev = last[0] if last else GENESIS
+        h = _entry_hash(prev, case_id, ts, actor, event, detail_json)
+        cur = c.execute("INSERT INTO case_audit (case_id, ts, actor, event, detail_json, prev_hash, hash)"
+                        " VALUES (?,?,?,?,?,?,?)", (case_id, ts, actor, event, detail_json, prev, h))
+        seq = cur.lastrowid
+    return {"seq": seq, "hash": h}
+
+
+def _audit_row(r) -> dict:
+    return {"seq": r[0], "case_id": r[1], "ts": r[2], "actor": r[3], "event": r[4],
+            "detail": json.loads(r[5] or "{}"), "prev_hash": r[6], "hash": r[7]}
+
+
+def list_audit(case_id: Optional[str] = None, limit: int = 100) -> list[dict]:
+    sql, args = "SELECT seq, case_id, ts, actor, event, detail_json, prev_hash, hash FROM case_audit", []
+    if case_id:
+        sql, args = sql + " WHERE case_id=?", [case_id]
+    with session() as c:
+        rows = c.execute(sql + " ORDER BY seq DESC LIMIT ?", args + [max(1, min(int(limit), 5000))]).fetchall()
+    return [_audit_row(r) for r in rows]
+
+
+def verify_audit() -> dict:
+    """Walk the whole chain; broken_at is the first seq whose link or hash does not recompute."""
+    with session() as c:
+        rows = c.execute("SELECT seq, case_id, ts, actor, event, detail_json, prev_hash, hash FROM case_audit"
+                         " ORDER BY seq").fetchall()
+    prev, broken = GENESIS, None
+    for r in rows:
+        try:
+            ok = r[6] == prev and r[7] == _entry_hash(prev, r[1], r[2], r[3], r[4], r[5])
+        except Exception:  # noqa: BLE001 - unparseable detail counts as tampering
+            ok = False
+        if not ok:
+            broken = r[0]
+            break
+        prev = r[7]
+    return {"ok": broken is None, "entries": len(rows), "broken_at": broken, "head_hash": prev}
+
+
+# ------------------------------------------------------------------ vendor reply tokens (stored hashed)
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_vendor_token(case_id: str, days: int = 7) -> tuple[str, str]:
+    """Returns (plain token, expires_at). Only the hash is stored."""
+    from datetime import timedelta
+    token = secrets.token_urlsafe(18)  # 24 URL-safe characters
+    created = datetime.now(timezone.utc)
+    expires = (created + timedelta(days=days)).isoformat(timespec="seconds")
+    with session() as c:
+        c.execute("INSERT INTO vendor_tokens VALUES (?,?,?,?,NULL)",
+                  (_token_hash(token), case_id, created.isoformat(timespec="seconds"), expires))
+    return token, expires
+
+
+def get_vendor_token(token: str) -> Optional[dict]:
+    with session() as c:
+        r = c.execute("SELECT case_id, created_at, expires_at, used_at FROM vendor_tokens WHERE token_hash=?",
+                      (_token_hash(token or ""),)).fetchone()
+    if not r:
+        return None
+    expired = r[2] < now()  # ISO strings in the same format compare in time order
+    return {"case_id": r[0], "created_at": r[1], "expires_at": r[2], "used_at": r[3], "expired": expired}
+
+
+def use_vendor_token(token: str) -> bool:
+    """Atomically mark the token used; False if it was already used."""
+    with session() as c:
+        cur = c.execute("UPDATE vendor_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL",
+                        (now(), _token_hash(token)))
+        return cur.rowcount == 1

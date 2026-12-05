@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+# Team-safe: every teammate commits with their own GitHub identity.
+# Blocks only commits whose author looks like an AI agent (the commit-msg hook strips AI co-author trailers).
+NAME=$(git config user.name || true)
+EMAIL=$(git config user.email || true)
+
+if [ -z "$NAME" ] || [ -z "$EMAIL" ]; then
+  echo "Blocked commit: set your own git identity first:"
+  echo "  git config user.name \"Your Name\" && git config user.email \"you@example.com\""
+  exit 1
+fi
+
+if printf '%s %s' "$NAME" "$EMAIL" | grep -qiE 'claude|anthropic|copilot|gemini|antigravity|openai|chatgpt|\[bot\]'; then
+  echo "Blocked commit: author '$NAME <$EMAIL>' looks like an AI agent."
+  echo "Commit with your own GitHub identity (git config user.name / user.email)."
+  exit 1
+fi

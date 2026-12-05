@@ -8,3 +8,18 @@ dist/
 build/
 target/
 .DS_Store
+
+# Python
+*.py[cod]
+.pytest_cache/
+code/src/backend/.env
+code/src/backend/data/
+*.db
+# Node
+code/src/frontend/dist/
+code/src/frontend/.env
+.vite/
+# OS & Editors
+Thumbs.db
+.vscode/
+.idea/
