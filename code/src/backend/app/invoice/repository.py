@@ -39,6 +39,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_email_notifications_active_dedup
 CREATE TABLE IF NOT EXISTS notification_policy (
     event_type TEXT PRIMARY KEY, enabled INTEGER NOT NULL, recipients_json TEXT NOT NULL,
     updated_at TEXT NOT NULL, updated_by TEXT);
+CREATE TABLE IF NOT EXISTS approver_lessons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, actor TEXT, case_id TEXT, vendor_id TEXT,
+    signature TEXT NOT NULL, from_cls TEXT, to_cls TEXT, direction TEXT NOT NULL, note TEXT,
+    active INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS learning_settings (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);
 """
 
 
@@ -207,7 +213,7 @@ def clear_cases() -> int:
     with session() as c:
         n = c.execute("SELECT COUNT(*) FROM invoice_cases WHERE status != 'reserved'").fetchone()[0]
         for table in ("invoice_cases", "case_documents", "mailbox", "sap_requests", "file_hashes",
-                      "vendor_tokens", "email_notifications"):
+                      "vendor_tokens", "email_notifications", "approver_lessons"):
             c.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
     return n
 
@@ -438,3 +444,44 @@ def save_policy_override(event_type: str, enabled: bool, recipients: list[str], 
         )
     return {"event_type": event_type, "enabled": bool(enabled), "recipients": recipients,
             "updated_at": stamp, "updated_by": actor}
+
+
+# ------------------------------------------------------------------ approver learning
+_LESSON_COLS = ("id", "created_at", "actor", "case_id", "vendor_id", "signature", "from_cls", "to_cls",
+                "direction", "note", "active")
+
+
+def add_lesson(rec: dict) -> dict:
+    stamp = now()
+    with session() as c:
+        cur = c.execute(
+            "INSERT INTO approver_lessons (created_at, actor, case_id, vendor_id, signature, from_cls, to_cls, "
+            "direction, note) VALUES (?,?,?,?,?,?,?,?,?)",
+            (stamp, rec.get("actor"), rec.get("case_id"), rec.get("vendor_id"), rec["signature"],
+             rec.get("from_cls"), rec.get("to_cls"), rec["direction"], rec.get("note")))
+        lesson_id = cur.lastrowid
+    return {**rec, "id": lesson_id, "created_at": stamp, "active": True}
+
+
+def list_lessons(active_only: bool = True) -> list[dict]:
+    q = "SELECT " + ", ".join(_LESSON_COLS) + " FROM approver_lessons"
+    with session() as c:
+        rows = c.execute(q + (" WHERE active = 1" if active_only else "") + " ORDER BY id DESC").fetchall()
+    return [{**dict(zip(_LESSON_COLS, r)), "active": bool(r[-1])} for r in rows]
+
+
+def retire_lesson(lesson_id: int) -> bool:
+    with session() as c:
+        return c.execute("UPDATE approver_lessons SET active = 0 WHERE id = ? AND active = 1", (lesson_id,)).rowcount > 0
+
+
+def get_setting(key: str, default: str) -> str:
+    with session() as c:
+        row = c.execute("SELECT value FROM learning_settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def save_setting(key: str, value: str, actor: str) -> None:
+    with session() as c:
+        c.execute("INSERT OR REPLACE INTO learning_settings (key, value, updated_at, updated_by) VALUES (?,?,?,?)",
+                  (key, value, now(), actor))
