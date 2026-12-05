@@ -19,6 +19,7 @@ from app.core.config import settings
 from app.services import ai_service
 
 from . import costs
+from . import learning
 from . import vendor_draft
 from . import policy
 from . import reference as ref
@@ -138,6 +139,15 @@ def tool_search_policy(case: dict, query: str = "", **_) -> dict:
     return {"query": query, "clauses": [{"id": c["id"], "title": c["title"], "text": c["text"]} for c in hits]}
 
 
+def tool_approver_precedents(case: dict, **_) -> dict:
+    """Past approver decisions on invoices with the same issues, within the admin's learning scope."""
+    sig = learning.signature(case.get("checks") or [], (case.get("notes_analysis") or {}).get("quantities"))
+    found = learning.matches(_vendor(case), sig)
+    return {"scope": learning.mode(), "precedents": [
+        {k: p[k] for k in ("case_id", "vendor_id", "from_cls", "to_cls", "direction", "note")}
+        for p in found if p.get("case_id") != case.get("id")][:learning.MAX_PRECEDENTS]}
+
+
 TOOLS: dict[str, Callable[..., dict]] = {
     "case_facts": tool_case_facts,
     "contract_rates": tool_contract_rates,
@@ -146,6 +156,7 @@ TOOLS: dict[str, Callable[..., dict]] = {
     "vendor_track_record": tool_vendor_track_record,
     "document_evidence": tool_document_evidence,
     "search_policy": tool_search_policy,
+    "approver_precedents": tool_approver_precedents,
 }
 TOOL_HELP = {
     "case_facts": "classification, quantities requested/completed/billed, totals, failed checks",
@@ -155,6 +166,7 @@ TOOL_HELP = {
     "vendor_track_record": "how this vendor's past invoices were classified",
     "document_evidence": "args {\"field\": name}: the extracted value, confidence and source text",
     "search_policy": "args {\"query\": text}: AP policy and contract clauses (with IDs) that apply",
+    "approver_precedents": "how approvers decided earlier invoices with the same issues (learning scope set by admin)",
 }
 
 
@@ -172,6 +184,10 @@ def _summary(tool: str, out: dict) -> str:
         return f"{out['cases']} case(s) for {out['vendor_id']}: " + ", ".join(f"{k} {v}" for k, v in out["by_classification"].items())
     if tool == "search_policy":
         return ", ".join(c["id"] for c in out["clauses"]) or "No matching clause"
+    if tool == "approver_precedents":
+        p = out["precedents"]
+        return (f"{len(p)} precedent(s): " + "; ".join(f"{x['case_id']} {x['from_cls']} -> {x['to_cls']}" for x in p[:3])
+                if p else f"No similar past decisions ({out['scope'].replace('_', ' ')})")
     if tool == "document_evidence":
         return f"{out.get('field')}: {out.get('value')!r} ({out.get('method')}, {num(out.get('confidence')):.0%})"
     return ""
@@ -245,6 +261,8 @@ def _scripted_plan(case: dict) -> list[tuple[str, dict, str]]:
         if b in ("completeness.scan_quality", "completeness.confidence", "work_order.exists"):
             plan.append(("document_evidence", {"field": "wo_reference"}, "See how the work-order reference was read."))
             break
+    if case.get("precedents"):
+        plan.append(("approver_precedents", {}, "Approvers decided similar invoices before; see how."))
     expected = rule_recommendation(case, tool_supported_amount(case))
     query = " ".join([ACTIONS[expected]] + [c.get("name", "") for c in _bad(case)[:2]])
     plan = plan[:MAX_STEPS - 2] + [("search_policy", {"query": query}, "Find the policy clauses that apply."),
