@@ -5,7 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { invoiceApi } from '../../lib/invoiceApi';
 
 // Any signed-in role can reset the demo (the server allows user, company and admin). The audit log is kept.
-export function ResetDemoButton({ disabled, onDone, onError }) {
+export function ResetDemoButton({ disabled, onDone, onError, size = 'sm' }) {
   const { addToast } = useApp();
   const [busy, setBusy] = useState(false);
   const reset = async () => {
@@ -22,7 +22,7 @@ export function ResetDemoButton({ disabled, onDone, onError }) {
     }
   };
   return (
-    <Button variant="secondary" size="sm" onClick={reset} loading={busy} disabled={disabled}
+    <Button variant="secondary" size={size} onClick={reset} loading={busy} disabled={disabled}
       title="Delete all cases for a fresh demo. The audit log is kept.">
       <RotateCcw /> Reset demo
     </Button>

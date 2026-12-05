@@ -108,8 +108,8 @@ export function PrecedentsCard({ precedents }) {
   return (
     <Card title="Similar past decisions" subtitle="How approvers decided invoices with the same issues. Stricter ones hold the case; the rest are for information.">
       <ul className="space-y-1.5 text-xs text-ink">
-        {precedents.map((p) => (
-          <li key={p.id} className="flex flex-wrap items-center gap-2">
+        {precedents.map((p, idx) => (
+          <li key={p.id ?? `${p.case_id}-${idx}`} className="flex flex-wrap items-center gap-2">
             <Badge variant={DIRECTION[p.direction]?.variant}>{p.direction}</Badge>
             <span className="font-medium">{p.case_id}</span>
             <span>{p.from_cls} → {p.to_cls}</span>
