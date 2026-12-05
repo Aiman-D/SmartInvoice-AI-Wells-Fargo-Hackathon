@@ -4,16 +4,17 @@ The same image as the local Docker run, with Postgres instead of SQLite, several
 balancer, and Prometheus and Grafana for observability.
 
 ```bash
-docker compose up -d --build --scale app=2
+docker compose up -d --build
 ```
 
-No setup needed: it uses fixed demo passwords. For a real deployment, copy `.env.example` to `.env` and set
+That's it: the same app as the local SQLite run, with the data in Postgres. The demo login buttons work, and
+Grafana opens straight to the dashboard. Add `--scale app=3` for more replicas. No setup needed: it uses fixed demo passwords. For a real deployment, copy `.env.example` to `.env` and set
 strong `POSTGRES_PASSWORD`, `JWT_SECRET` and `GRAFANA_ADMIN_PASSWORD` (never commit `.env`).
 
 | Service | Address | Notes |
 |---|---|---|
 | App (nginx) | http://localhost:8080 | Round-robins across every `app` replica |
-| Grafana | http://localhost:3000 | Sign in as `admin` / `smartinvoice`; dashboard "SmartInvoice" |
+| Grafana | http://localhost:3000 | Opens straight to the SmartInvoice dashboard, no login (admin: `admin` / `smartinvoice`) |
 | Prometheus | http://localhost:9090 | Finds each replica through Docker DNS |
 | Postgres | internal only | On a network with no route out and no published port |
 
@@ -24,8 +25,8 @@ tables in a `better_auth` schema of the same database. Give the app a database u
 schemas, not a superuser.
 
 ## What is in place
-- **Auth:** BetterAuth sign-up and sign-in run against Postgres; demo role switching is off unless
-  `ALLOW_DEMO_ROLE_SWITCH=true`.
+- **Auth:** BetterAuth sign-up and sign-in run against Postgres; demo logins are on like the local run;
+  set `ALLOW_DEMO_ROLE_SWITCH=false` for a real deployment.
 - **Scale:** no state is kept in the app container. Advisory locks keep case ids and the audit hash chain
   unique when replicas write at once, and schema setup runs one replica at a time.
 - **Security:** demo passwords by default and overridable from `.env`, TLS to remote databases, 15 s statement timeout,

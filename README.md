@@ -278,7 +278,7 @@ The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tessera
 ### Local or cloud database
 **Local (default).** With no `DATABASE_URL`, everything is stored in SQLite inside the container, including BetterAuth's accounts. This is what the offline tests and the Docker run above use.
 
-**Cloud (optional).** Set `DATABASE_URL=postgresql://...` and the same image stores every table in Postgres, including BetterAuth's (in its own `better_auth` schema). A ready stack is in [`deploy/cloud`](deploy/cloud/README.md): Postgres, app replicas behind nginx, Prometheus and Grafana.
+**Cloud (optional).** Set `DATABASE_URL=postgresql://...` and the same image stores every table in Postgres, including BetterAuth's (in its own `better_auth` schema). A ready stack is in [`deploy/cloud`](deploy/cloud/README.md): one command (`docker compose up -d --build`), no setup, demo logins work, and Grafana opens without a login.
 
 ```bash
 cd deploy/cloud && cp .env.example .env   # fill in the three secrets
