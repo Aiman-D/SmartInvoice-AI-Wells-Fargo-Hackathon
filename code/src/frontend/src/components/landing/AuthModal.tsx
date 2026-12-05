@@ -4,6 +4,7 @@ import { X, ShieldCheck, User, Building2, Shield, Eye, EyeOff, ArrowRight, LogOu
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
+import { DEMO_ACCOUNTS } from '../../config/demoAccounts';
 import type { AuthMode } from './Navbar';
 
 interface AuthModalProps {
@@ -250,6 +251,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
             </div>
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+              {mode === 'login' && (
+                <div>
+                  <span className="mb-1.5 block text-xs font-medium text-slate-700">Autofill demo account</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(ROLE_ORDER as RoleKey[]).map((rk) => {
+                      const Icon = ROLE_ICONS[rk];
+                      const demo = DEMO_ACCOUNTS[rk];
+                      const active = email === demo.email && password === demo.password;
+                      return (
+                        <button
+                          key={rk}
+                          type="button"
+                          disabled={loading}
+                          onClick={() => {
+                            setEmail(demo.email);
+                            setPassword(demo.password);
+                            setError('');
+                          }}
+                          title={`Fill in ${demo.email}`}
+                          className={`flex items-center justify-center gap-1.5 rounded-full border px-2 py-1.5 text-[11px] font-medium text-slate-800 transition-all ${
+                            active
+                              ? 'border-sky-600/40 bg-white shadow-sm ring-1 ring-sky-600/20'
+                              : 'border-slate-900/10 bg-white/65 hover:bg-white'
+                          }`}
+                        >
+                          <Icon className={`h-3.5 w-3.5 ${ROLE_ICON_TONE[rk]}`} />
+                          <span className="truncate">{ROLES[rk].label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {mode === 'register' && (
                 <>
                   {/* RBAC Role Selector (Sign Up only) */}

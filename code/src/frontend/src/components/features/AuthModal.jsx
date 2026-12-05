@@ -3,6 +3,7 @@ import { ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
 import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
+import { DEMO_ACCOUNTS } from '../../config/demoAccounts';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -81,6 +82,30 @@ export function AuthModal({ forceOpen = false }) {
     >
       <div className="space-y-4">
         <form onSubmit={handleSubmit} className="space-y-3">
+          {mode === 'login' && (
+            <div>
+              <label className="label">Autofill demo account</label>
+              <div className="grid grid-cols-3 gap-2">
+                {ROLE_ORDER.map((rk) => (
+                  <Button
+                    key={rk}
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={loading}
+                    title={`Fill in ${DEMO_ACCOUNTS[rk].email}`}
+                    onClick={() => {
+                      setEmail(DEMO_ACCOUNTS[rk].email);
+                      setPassword(DEMO_ACCOUNTS[rk].password);
+                      setError('');
+                    }}
+                  >
+                    {ROLES[rk].label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           {mode === 'register' && (
             <>
               <div>
