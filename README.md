@@ -4,7 +4,7 @@
 
 Wells Fargo Code"IT"On 2026 · Use case UC05 · Team T21 · Synthetic data only
 
-| 20 / 20 | 0 | 97.5% | 21 / 21 | ~1,400 / min | 289 |
+| 20 / 20 | 0 | 97.5% | 21 / 21 | ~1,400 / min | 342 |
 |:---:|:---:|:---:|:---:|:---:|:---:|
 | organiser samples right | invoices wrongly paid | on 400 hard synthetic invoices (AI on) | injection attempts blocked | invoices processed | offline tests passing |
 
@@ -60,9 +60,12 @@ See [Scale and reliability](#scale-and-reliability).
 | Feature | What it does | Where |
 |---|---|---|
 | **Invoice pipeline** | Reads the invoice and work order (PDF text, OCR for scans), runs 30+ rule checks, classifies as Authorised / Work not done / Dispute / Need Review, then drafts the SAP payment request or emails the right person | Process invoice |
-| **LangGraph pipeline** | The agent runs as a LangGraph graph: the vision step only when needed, and the notes reader, line matcher and text screen in parallel | `GET /api/invoices/graph` |
+| **LangGraph pipeline** | The agent runs as a LangGraph graph: the vision step only when needed, the notes reader, line matcher and text screen in parallel, and a reconcile loop when the two notes readers disagree | `GET /api/invoices/graph` |
+| **Reconcile loop (second look)** | When the rule reader and the AI reader disagree, the model must quote the exact words behind each count. Only quotes found in the notes that support the rules' counts clear the review | Case trace (`reconcile_notes`) |
+| **NVIDIA NeMo Guardrails** | Input rail keeps instruction-like vendor text away from models; output rail drops answers that try to decide the case or are not valid JSON. Offline, no LLM needed | `GET /api/invoices/guardrails` |
+| **Ask the vendor** | One plain question per open check, emailed with a single-use reply link; the case stays held | `POST /api/invoices/cases/{id}/ask-vendor` |
 | **Technician shorthand** | Reads "SDB", "DC lock", "sd x4", box ranges and box-by-box lists; hedged or contradictory notes go to a person | Every case |
-| **Clear cases** | Admin-only demo reset; the audit log is kept and case ids are never reused | Dashboard (Admin) |
+| **Reset demo** | Clears all cases for a fresh demo, for any signed-in role, after a confirm; the audit log is kept and case ids are never reused | Dashboard |
 | **Evidence viewer** | Every extracted value links to the box on the page it came from, with its confidence | Case page |
 | **AI notes reader** | A second reading of the technician's notes. Where the rules find no count it may fill one, but only a number written in the notes (verified fill); if both readers find counts that disagree, the case goes to a person | Case trace |
 | **AI vision reader** | Fills fields on unclear scans; values are used only if they pass the deterministic cross-checks | Case trace |
@@ -215,8 +218,11 @@ graph TD
     master_data --> match_lines
     master_data --> analyse_notes
     master_data --> screen_text
+    analyse_notes -. readers disagree .-> reconcile_notes
+    analyse_notes --> notes_ready
+    reconcile_notes --> notes_ready
     match_lines --> run_checks
-    analyse_notes --> run_checks
+    notes_ready --> run_checks
     screen_text --> run_checks
     run_checks --> classify --> decide
 ```
@@ -234,7 +240,7 @@ What happens to one invoice, which part of the code does it, and with what techn
 | 3a | **AI vision reader (optional)** | Runs only when the extractor is unsure (field < 85%), or when a confident scan value fails a cross-check. Accepts a value only if it passes format, supplier, work-order and line-maths checks. OCR + AI agreement → 88%, AI-only → 80% (always human-confirmed) | `invoice/vision_reader.py` | Groq `qwen/qwen3.8-27b` (open-weight), Gemini fallback |
 | 4 | **Extract fields** | Supplier, invoice number, WO reference, line items, total, tax, notes. Each has a value, a confidence and its box on the page | `invoice/documents.py` | Regex with OCR-noise tolerance |
 | 5 | **Read the notes** | Works out how many boxes and locks were done, and whether each was maintained, replaced or only inspected. Handles number words, hedging and contradictions | `invoice/quantities.py` | Pure Python rules |
-| 6 | **Second opinion (optional)** | An LLM reads the same notes after redaction. If it disagrees with the rules, the case goes to review | `invoice/notes_ai.py`, `services/guardrails.py` | Groq (gpt-oss-120b), Gemini, OpenAI or local Ollama |
+| 6 | **Second opinion (optional)** | An LLM reads the same notes after redaction, through NeMo input and output rails. If it disagrees with the rules, a second look must quote the notes; grounded quotes that support the rules clear it, otherwise the case goes to review | `invoice/notes_ai.py`, `services/nemo_rails.py`, `services/guardrails.py` | Groq (gpt-oss-120b), Gemini, OpenAI or local Ollama; NVIDIA NeMo Guardrails |
 | 7 | **Look up** | Work order, supplier, contract and rate card, approval tier, GL codes, payment history, contacts | `invoice/reference.py`, `api/mock_integrations.py` | Synthetic mock APIs |
 | 7a | **Semantic line matching (optional)** | For service-code `OTHER` lines, proposes `SD_BOX_MAINT`, `LOCK_REPLACE`, `LOCK_INSPECT` or `OTHER` with confidence and reason. A proposal at ≥ 85% is applied and `line_items.semantic_match` passes; a lower-confidence service proposal stays `OTHER` and adds a REVIEW check that forces Need Review. Rules check quantity, rate and scope | `invoice/line_match.py`, `invoice/agent.py` | LLM with redacted text in untrusted `<line>` tags |
 | 8 | **Check** | 28 checks: quantities, prices, totals against the estimate, tax, supplier, dates, duplicates, file hash, bank change, injection text | `invoice/rules.py` | Deterministic Python |
@@ -282,7 +288,7 @@ The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tessera
 | Reports | openpyxl | `outcome.xlsx` |
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
-| Testing | pytest (offline, LLM mocked), fpdf2 | 289 tests, synthetic bench PDFs |
+| Testing | pytest (offline, LLM mocked), fpdf2 | 342 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |
 
 ## Security
@@ -366,10 +372,10 @@ Full report: [`EVALUATION.md`](EVALUATION.md).
 | Review agent | Real LLM run on WO-107-A: chose `case_facts` → `contract_rates` → `supported_amount` and recommended a $320 short-pay of $560 billed, matching the deterministic amount |
 | Policy grounding and Ask AI | Real-model checks and role restrictions are described in [EVALUATION.md](EVALUATION.md) |
 | Attack it | Five presets caught with AI off; matching completion notes are auto-paid |
-| Independent hold-out (60 notes written from the FAQ by a second model, never tuned against) | Rules only 67% (was 58%); rules + AI notes reader **83%**, **0** wrongly Authorised. Details in [EVALUATION.md](EVALUATION.md) §19 |
-| Offline tests | 289 passing |
+| Hold-out notes written from the FAQ by a second model (4 sets of 60) | Blind sets on first contact, rules only: 66.7% and 56.7%. Now rules only: dev 96.7%, test 91.7%, blind 95.0% and 78.3%; **0** wrongly Authorised on every set. Details in [EVALUATION.md](EVALUATION.md) §19 |
+| Offline tests | 342 passing |
 
-In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role (generated on first click). Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
+In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role. It is built fresh from the cases processed so far, one row per work order: one invoice gives one row, none gives just the header. It never processes anything itself. Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
 
 ## Cost and latency
 Each processed case records total and per-step time, model calls, provider-reported input/output tokens, estimated model cost and an assumed manual handling cost. Failed calls, fallbacks and vision calls are included; review-agent runs store separate cost. `GET /api/invoices/cost` summarizes p50/p95 latency, average calls, tokens and cost, slowest steps, and monthly AI versus manual cost at 1,500 invoices.
@@ -400,7 +406,7 @@ code/src/backend/app/
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
-code/test/                     289 offline tests
+code/test/                     342 offline tests
 ```
 
 ## Reference

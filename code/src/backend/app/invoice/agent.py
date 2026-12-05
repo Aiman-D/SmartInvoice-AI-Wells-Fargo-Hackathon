@@ -991,10 +991,9 @@ def outcome_rows_from_cases() -> list[dict]:
     return [latest[k] for k in sorted(latest)]
 
 
-def outcome_xlsx_from_cases() -> Optional[bytes]:
+def outcome_xlsx_from_cases() -> bytes:
+    """Header-only when nothing has been processed yet."""
     rows = outcome_rows_from_cases()
-    if not rows:
-        return None
     buf = io.BytesIO()
     write_outcome_xlsx(rows, buf)
     return buf.getvalue()
