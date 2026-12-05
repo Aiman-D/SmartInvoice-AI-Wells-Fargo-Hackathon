@@ -88,6 +88,10 @@ def test_samples_job_completes_with_throughput(client):
     assert len(job["result"]["rows"]) == 3 and job["result"]["metrics"]["total"] == 3
     assert any(j["id"] == job_id for j in client.get("/api/ops/jobs").json())
     assert client.get("/api/ops/jobs/JOB-nope").status_code == 404
+    admin = {"Authorization": f"Bearer {_token(client, 'admin')}"}
+    hist = client.get("/api/ops/jobs/history", headers=admin).json()["runs"]
+    run = next(r for r in hist if r["id"] == job_id)
+    assert run["done"] == 3 and run["throughput_per_min"] > 0 and run["duration_s"] > 0
 
 
 def test_job_validation(client):
@@ -105,6 +109,29 @@ def test_bench_job_runs():
             break
         time.sleep(0.1)
     assert job["status"] == "done" and job["done"] == 12 and jobs.latest_bench()
+
+
+def test_job_history_is_persisted_and_admin_only(client):
+    from app.invoice import repository as repo
+    repo.save_job_run({"id": "JOB-old", "kind": "bench", "status": "done", "actor": "a@x", "finished_at": "2026-01-01T00:00:00Z",
+                       "total": 10, "done": 10, "failed": 0, "throughput_per_min": 100.0, "p50_ms": 10.0,
+                       "p95_ms": 30.0, "accuracy": 0.9, "params": {"n": 10}})
+    repo.save_job_run({"id": "JOB-new", "kind": "samples", "status": "done", "actor": "a@x", "finished_at": "2026-01-02T00:00:00Z",
+                       "total": 4, "done": 4, "failed": 1, "throughput_per_min": 50.0, "p50_ms": 20.0,
+                       "p95_ms": 50.0, "accuracy": 0.5, "stp_rate": 0.25})
+    assert client.get("/api/ops/jobs/history").status_code in (401, 403)
+    company = {"Authorization": f"Bearer {_token(client)}"}
+    assert client.get("/api/ops/jobs/history", headers=company).status_code == 403
+    admin = {"Authorization": f"Bearer {_token(client, 'admin')}"}
+    d = client.get("/api/ops/jobs/history", headers=admin).json()
+    assert [r["id"] for r in d["runs"]] == ["JOB-new", "JOB-old"]
+    assert d["runs"][1]["params"] == {"n": 10}
+    s = d["summary"]
+    assert s["runs"] == 2 and s["succeeded"] == 1 and s["success_rate"] == 0.5
+    assert s["items_processed"] == 14 and s["items_failed"] == 1 and s["avg_throughput_per_min"] == 75.0
+    only = client.get("/api/ops/jobs/history?kind=bench", headers=admin).json()
+    assert [r["id"] for r in only["runs"]] == ["JOB-old"]
+    assert client.get("/api/ops/jobs/history?kind=nope", headers=admin).status_code == 422
 
 
 @needs_samples

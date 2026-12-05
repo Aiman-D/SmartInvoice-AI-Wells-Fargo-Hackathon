@@ -489,6 +489,15 @@ async def _n_decide(s: PipelineState) -> dict:
             "trace": _row("decide", "rules.decide", "ok", f"Route: {decision['route']}.", t0)}
 
 
+def _staged(name: str, fn):
+    """Run a pipeline node with its name on every model call it makes (token attribution per step)."""
+    async def node(s: PipelineState) -> dict:
+        with ai_service.stage(name):
+            return await fn(s)
+    node.__name__ = getattr(fn, "__name__", name)
+    return node
+
+
 def _build_graph():
     g = StateGraph(PipelineState)
     for name, fn in [("plan", _n_plan), ("extract_invoice", _n_extract_invoice), ("vision_assist", _n_vision_assist),
@@ -496,7 +505,7 @@ def _build_graph():
                      ("analyse_notes", _n_analyse_notes), ("reconcile_notes", _n_reconcile_notes),
                      ("notes_ready", _n_notes_ready), ("screen_text", _n_screen_text),
                      ("run_checks", _n_run_checks), ("classify", _n_classify), ("decide", _n_decide)]:
-        g.add_node(name, fn)
+        g.add_node(name, _staged(name, fn))
     g.add_edge(START, "plan")
     g.add_edge("plan", "extract_invoice")
     g.add_conditional_edges("extract_invoice", _needs_vision, ["vision_assist", "work_order"])
@@ -587,6 +596,8 @@ async def process_case(invoice_bytes: bytes, invoice_name: str, wo_bytes: Option
         case = await _process_case(invoice_bytes, invoice_name, wo_bytes, wo_name, use_ai, actor, prepared_by,
                                    base_url, dedup_scope=dedup_scope, job_id=job_id)
     case["cost"] = costs.summarize(records, case.get("trace") or [], (time.perf_counter() - started) * 1000)
+    if job_id:
+        case["job_id"] = job_id
     repo.save_case(case)
     return case
 

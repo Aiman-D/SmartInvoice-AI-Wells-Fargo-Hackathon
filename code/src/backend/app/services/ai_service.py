@@ -34,6 +34,19 @@ def meter() -> Iterator[List[Dict[str, Any]]]:
         _USAGE_METER.reset(token)
 
 
+_USAGE_STAGE: ContextVar[Optional[str]] = ContextVar("llm_usage_stage", default=None)
+
+
+@contextmanager
+def stage(name: str) -> Iterator[None]:
+    """Label model calls made inside this block (e.g. the pipeline step) so usage can be attributed."""
+    token = _USAGE_STAGE.set(name)
+    try:
+        yield
+    finally:
+        _USAGE_STAGE.reset(token)
+
+
 def _record(provider: str, model: str, data_or_None: Optional[Dict[str, Any]], ms: float, ok: bool) -> None:
     records = _USAGE_METER.get()
     if records is None:
@@ -43,7 +56,7 @@ def _record(provider: str, model: str, data_or_None: Optional[Dict[str, Any]], m
         "provider": provider, "model": model,
         "input_tokens": int(usage.get("prompt_tokens", usage.get("promptTokenCount", 0)) or 0),
         "output_tokens": int(usage.get("completion_tokens", usage.get("candidatesTokenCount", 0)) or 0),
-        "ms": float(ms), "ok": bool(ok),
+        "ms": float(ms), "ok": bool(ok), "stage": _USAGE_STAGE.get(),
     })
 
 

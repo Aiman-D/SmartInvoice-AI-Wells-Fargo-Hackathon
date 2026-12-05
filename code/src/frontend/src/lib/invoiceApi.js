@@ -85,6 +85,7 @@ export const invoiceApi = {
   retryJob: (id) => call(`/ops/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   dashboard: () => call('/invoices/dashboard'),
   cost: () => call('/invoices/cost'),
+  tokens: (jobId = '') => call(`/invoices/tokens${jobId ? `?job_id=${encodeURIComponent(jobId)}` : ''}`),
   vendorRisk: () => call('/invoices/vendors/risk'),
   vendorSpend: () => call('/invoices/vendors/spend'),
   mailbox: () => call('/mock/mailbox'),
@@ -98,6 +99,8 @@ export const invoiceApi = {
   startJob: (payload) => call('/ops/jobs', { method: 'POST', body: payload }),
   getJob: (id) => call(`/ops/jobs/${encodeURIComponent(id)}`),
   jobs: () => call('/ops/jobs'),
+  jobHistory: (kind = '', limit = 50) =>
+    call(`/ops/jobs/history?limit=${limit}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`),
   opsMetrics: () => call('/ops/metrics'),
   opsArchitecture: () => call('/ops/architecture'),
   policy: () => call('/ops/policy'),

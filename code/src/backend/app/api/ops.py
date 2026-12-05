@@ -41,6 +41,14 @@ def list_jobs():
     return jobs.list_jobs(10)
 
 
+@router.get("/jobs/history")
+def job_history(kind: Optional[str] = Query(None, pattern="^(samples|bench)$"),
+                limit: int = Query(50, ge=1, le=500),
+                _user=Depends(require_roles_if_rbac("admin"))):
+    """Admin: metrics of every finished batch job, persisted across restarts."""
+    return jobs.history(kind, limit)
+
+
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str):
     job = jobs.get_job(job_id)

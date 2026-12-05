@@ -294,6 +294,12 @@ def invoice_cost():
     return costs.aggregate(repo.list_cases())
 
 
+@router.get("/tokens")
+def token_usage(job_id: Optional[str] = None):
+    """Model input/output tokens per model, per document and per work order + invoice; optionally one batch job."""
+    return costs.token_usage(repo.list_cases(), job_id=job_id)
+
+
 @router.post("/cases/{case_id}/resubmit-sap")
 def resubmit_sap(case_id: str, user=Depends(require_roles_if_rbac("admin"))):
     """Demo of idempotent SAP intake: replay the submission; SAP answers DUPLICATE_IGNORED."""
