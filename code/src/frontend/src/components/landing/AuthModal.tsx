@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { X, ShieldCheck, Eye, EyeOff, ArrowRight, LogOut } from 'lucide-react';
+import { X, ShieldCheck, User, Building2, Shield, Eye, EyeOff, ArrowRight, LogOut } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
-import { ROLES } from '../../config/roleConfig';
+import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
 import type { AuthMode } from './Navbar';
 
 interface AuthModalProps {
@@ -11,6 +11,20 @@ interface AuthModalProps {
   initialMode: AuthMode;
   onClose: () => void;
 }
+
+type RoleKey = 'user' | 'company' | 'admin';
+
+const ROLE_ICONS: Record<RoleKey, React.ComponentType<{ className?: string }>> = {
+  user: User,
+  company: Building2,
+  admin: Shield,
+};
+
+const ROLE_ICON_TONE: Record<RoleKey, string> = {
+  user: 'text-sky-700',
+  company: 'text-emerald-700',
+  admin: 'text-rose-700',
+};
 
 export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose }) => {
   const prefersReducedMotion = useReducedMotion();
@@ -20,6 +34,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
     m === 'register' ? 'register' : 'login';
 
   const [mode, setMode] = useState<'login' | 'register'>(() => normalizeMode(initialMode));
+  const [selectedRole, setSelectedRole] = useState<RoleKey>('user');
+  const [inviteCode, setInviteCode] = useState('');
   const [name, setName] = useState('');
   const [org, setOrg] = useState('');
   const [email, setEmail] = useState('');
@@ -34,6 +50,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
       setMode(normalizeMode(initialMode));
       setPassword('');
       setConfirmPassword('');
+      setInviteCode('');
       setError('');
     }
   }, [open, initialMode]);
@@ -51,6 +68,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
     setMode(nextMode);
     setPassword('');
     setConfirmPassword('');
+    setInviteCode('');
     setError('');
   };
 
@@ -89,14 +107,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               email: cleanEmail,
               password,
               org: org.trim(),
+              role: selectedRole,
+              invite_code: inviteCode.trim(),
               mockMode,
             });
       setUser(res.user);
       setPassword('');
       setConfirmPassword('');
-      const roleKey = res.user?.role as 'user' | 'company' | 'admin';
+      setInviteCode('');
+
+      const roleKey = res.user?.role as RoleKey;
       const roleLabel = ROLES[roleKey]?.label || res.user?.role;
-      addToast(`Signed in as ${res.user.name} (${roleLabel})`, 'success');
+      if (mode === 'register' && res.user?.requested_role) {
+        const reqLabel = ROLES[res.user.requested_role as RoleKey]?.label || res.user.requested_role;
+        addToast(`Account created as ${roleLabel}. ${reqLabel} access requested — pending Admin approval.`, 'info');
+      } else {
+        addToast(`Signed in as ${res.user.name} (${roleLabel})`, 'success');
+      }
+
       onClose();
       enterWorkspace();
     } catch (err: any) {
@@ -105,6 +133,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
       setLoading(false);
     }
   };
+
+  const selectedMeta = ROLES[selectedRole];
 
   return (
     <AnimatePresence>
@@ -128,7 +158,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.97, y: 10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="glass-light relative z-10 my-auto w-full max-w-md rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.08]"
+            className={`glass-light relative z-10 my-auto w-full rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.08] ${
+              mode === 'register' ? 'max-w-lg' : 'max-w-md'
+            }`}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -140,8 +172,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {mode === 'login'
-                    ? 'Your workspace and permissions are assigned from your verified account.'
-                    : 'New accounts start with AP Processor access.'}
+                    ? 'Your workspace and dashboard are determined by your verified account.'
+                    : 'Choose your RBAC role and register with your work email.'}
                 </p>
               </div>
               <button
@@ -217,40 +249,100 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
 
             <form onSubmit={handleSubmit} className="mt-4 space-y-3">
               {mode === 'register' && (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <>
+                  {/* RBAC Role Selector (Sign Up only) */}
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-name">
-                      Full name
-                    </label>
-                    <input
-                      id="auth-name"
-                      type="text"
-                      required
-                      minLength={2}
-                      maxLength={80}
-                      autoComplete="name"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Full name"
-                      className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
-                    />
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="text-xs font-medium text-slate-700">Role (RBAC)</span>
+                      <span className="text-[11px] text-slate-400">{selectedMeta.portalTitle}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(ROLE_ORDER as RoleKey[]).map((rk) => {
+                        const cfg = ROLES[rk];
+                        const Icon = ROLE_ICONS[rk];
+                        const active = selectedRole === rk;
+                        return (
+                          <button
+                            key={rk}
+                            type="button"
+                            disabled={loading}
+                            onClick={() => {
+                              setSelectedRole(rk);
+                              if (rk === 'user') setInviteCode('');
+                            }}
+                            className={`flex flex-col items-start gap-1 rounded-2xl border p-2.5 text-left transition-all ${
+                              active
+                                ? 'border-sky-600/40 bg-white shadow-sm ring-1 ring-sky-600/20'
+                                : 'border-slate-900/10 bg-white/65 hover:bg-white'
+                            }`}
+                          >
+                            <Icon className={`h-3.5 w-3.5 ${ROLE_ICON_TONE[rk]}`} />
+                            <span className="text-xs font-semibold text-slate-900">{cfg.label}</span>
+                            <span className="line-clamp-2 text-[10px] leading-snug text-slate-500">
+                              {cfg.portalTitle}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2 rounded-xl border border-slate-900/[0.06] bg-white/60 px-3 py-1.5 text-[11px] text-slate-600">
+                      {selectedRole === 'user'
+                        ? selectedMeta.subtitle
+                        : `Starts as AP Processor until an Auditor / Admin approves ${selectedMeta.label} access (or enter an invite code below).`}
+                    </p>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-org">
-                      Department <span className="font-normal text-slate-400">(optional)</span>
-                    </label>
-                    <input
-                      id="auth-org"
-                      type="text"
-                      maxLength={80}
-                      autoComplete="organization"
-                      value={org}
-                      onChange={(e) => setOrg(e.target.value)}
-                      placeholder="Accounts Payable"
-                      className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
-                    />
+
+                  {selectedRole !== 'user' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-invite">
+                        Role invite code <span className="font-normal text-slate-400">(optional — leave blank to request approval)</span>
+                      </label>
+                      <input
+                        id="auth-invite"
+                        type="password"
+                        value={inviteCode}
+                        onChange={(e) => setInviteCode(e.target.value)}
+                        placeholder={`Enter ${selectedMeta.label} invite code if provided`}
+                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-name">
+                        Full name
+                      </label>
+                      <input
+                        id="auth-name"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={80}
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Full name"
+                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-org">
+                        Department <span className="font-normal text-slate-400">(optional)</span>
+                      </label>
+                      <input
+                        id="auth-org"
+                        type="text"
+                        maxLength={80}
+                        autoComplete="organization"
+                        value={org}
+                        onChange={(e) => setOrg(e.target.value)}
+                        placeholder="Accounts Payable"
+                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      />
+                    </div>
                   </div>
-                </div>
+                </>
               )}
 
               <div>
@@ -339,7 +431,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       : 'Creating account...'
                     : mode === 'login'
                     ? 'Sign in'
-                    : 'Create account'}
+                    : selectedRole === 'user' || inviteCode.trim()
+                    ? `Create ${selectedMeta.label} account`
+                    : `Register & request ${selectedMeta.label}`}
                 </span>
               </button>
             </form>

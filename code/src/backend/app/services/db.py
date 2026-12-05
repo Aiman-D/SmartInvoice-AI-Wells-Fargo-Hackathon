@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL,
     org TEXT NOT NULL,
     status TEXT NOT NULL,
-    password_hash TEXT NOT NULL
+    password_hash TEXT NOT NULL,
+    requested_role TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS rag_docs (
@@ -65,6 +66,12 @@ def get_db_path() -> str:
     return settings.SQLITE_DB_PATH
 
 
+def _ensure_user_columns(conn: sqlite3.Connection) -> None:
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+    if "requested_role" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN requested_role TEXT NOT NULL DEFAULT ''")
+
+
 def init_db() -> None:
     db_path = get_db_path()
     if db_path != ":memory:":
@@ -75,6 +82,7 @@ def init_db() -> None:
             if db_path != ":memory:":
                 conn.execute("PRAGMA journal_mode=WAL;")
             conn.executescript(SCHEMA_SQL)
+            _ensure_user_columns(conn)
             conn.commit()
         finally:
             conn.close()
@@ -90,6 +98,7 @@ def db_session() -> Iterator[sqlite3.Connection]:
         conn.row_factory = sqlite3.Row
         try:
             conn.executescript(SCHEMA_SQL)
+            _ensure_user_columns(conn)
             yield conn
             conn.commit()
         finally:
