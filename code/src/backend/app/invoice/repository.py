@@ -10,10 +10,13 @@ from typing import Optional
 
 from app.services.db import db_session
 
+from . import reference
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS invoice_cases (
     id TEXT PRIMARY KEY, wo_number TEXT, invoice_number TEXT, status TEXT, classification TEXT,
-    route TEXT, confidence REAL, amount REAL, data_json TEXT NOT NULL, created_at TEXT, updated_at TEXT);
+    route TEXT, confidence REAL, amount REAL, data_json TEXT NOT NULL, created_at TEXT, updated_at TEXT,
+    vendor_id TEXT, vendor_name TEXT, source TEXT);
 CREATE TABLE IF NOT EXISTS case_documents (
     case_id TEXT, doc TEXT, filename TEXT, data BLOB, PRIMARY KEY (case_id, doc));
 CREATE TABLE IF NOT EXISTS mailbox (
@@ -64,6 +67,12 @@ def _conn():
         conn.execute("ALTER TABLE mailbox ADD COLUMN bcc TEXT")
     except Exception:  # noqa: BLE001 - column already there
         pass
+    for col in ("vendor_id", "vendor_name", "source"):  # databases created before vendor spending existed
+        try:
+            conn.execute(f"ALTER TABLE invoice_cases ADD COLUMN {col} TEXT")  # noqa: S608 - fixed names
+        except Exception:  # noqa: BLE001 - column already there
+            pass
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_invoice_cases_vendor ON invoice_cases(vendor_id)")
     return cm, conn
 
 
@@ -108,20 +117,43 @@ def _val(case: dict, name: str):
     return f.get("value") if isinstance(f, dict) else None
 
 
+def case_vendor(case: dict) -> tuple[Optional[str], Optional[str]]:
+    """(vendor id, display name) for a case: the id from the invoice or work order, the name from the
+    invoice, else the supplier master, else the work order. Either may be None."""
+    inv = (case.get("invoice") or {}).get("fields") or {}
+    wo = (case.get("work_order") or {}).get("fields") or {}
+
+    def v(fields: dict, key: str):
+        f = fields.get(key)
+        f = f.get("value") if isinstance(f, dict) else f
+        return str(f).strip() if f not in (None, "") else None
+
+    vid = v(inv, "vendor_id") or v(wo, "vendor_id")
+    vid = vid.upper() if vid else None
+    name = v(inv, "vendor_name") or (reference.get_supplier(vid) or {}).get("name") or v(wo, "vendor_name")
+    return vid, name
+
+
+def _amount(case: dict) -> Optional[float]:
+    total = _val(case, "total")
+    return float(total) if isinstance(total, (int, float)) else None
+
+
 def save_case(case: dict) -> dict:
     case["updated_at"] = now()
     case.setdefault("created_at", case["updated_at"])
     wo = ((case.get("work_order") or {}).get("fields", {}).get("wo_number") or {}).get("value") \
         or _val(case, "wo_reference")
-    total = _val(case, "total")
+    vendor_id, vendor_name = case_vendor(case)
     with session() as c:
         c.execute(
             "INSERT OR REPLACE INTO invoice_cases (id, wo_number, invoice_number, status, classification, route,"
-            " confidence, amount, data_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " confidence, amount, data_json, created_at, updated_at, vendor_id, vendor_name, source)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (case["id"], wo, _val(case, "invoice_number"), case["status"], case["classification"],
-             (case.get("decision") or {}).get("route"), case.get("confidence"),
-             float(total) if isinstance(total, (int, float)) else None,
-             json.dumps(case), case["created_at"], case["updated_at"]))
+             (case.get("decision") or {}).get("route"), case.get("confidence"), _amount(case),
+             json.dumps(case), case["created_at"], case["updated_at"], vendor_id, vendor_name,
+             case.get("source") or "pipeline"))
     return case
 
 
@@ -138,6 +170,24 @@ def list_cases(status: Optional[str] = None) -> list[dict]:
     with session() as c:
         rows = c.execute(sql + " ORDER BY id DESC", args).fetchall()
     return [json.loads(r[0]) for r in rows]
+
+
+def spend_rows() -> list[dict]:
+    """Stored per-case spending columns: vendor, billed amount, status and source. Rows saved before these
+    columns existed are filled in from their stored case once."""
+    cols = "id, vendor_id, vendor_name, amount, status, source, created_at"
+    with session() as c:
+        stale = c.execute("SELECT id, data_json FROM invoice_cases WHERE status != 'reserved' AND source IS NULL"
+                          ).fetchall()
+        for cid, data in stale:
+            case = json.loads(data)
+            vid, name = case_vendor(case)
+            c.execute("UPDATE invoice_cases SET vendor_id=?, vendor_name=?, amount=?, source=? WHERE id=?",
+                      (vid, name, _amount(case), case.get("source") or "pipeline", cid))
+        rows = c.execute(f"SELECT {cols} FROM invoice_cases WHERE status != 'reserved' ORDER BY id"  # noqa: S608
+                         ).fetchall()
+    return [{"id": r[0], "vendor_id": r[1], "vendor_name": r[2], "amount": r[3], "status": r[4],
+             "source": r[5], "created_at": r[6]} for r in rows]
 
 
 def history_rows() -> list[dict]:

@@ -427,3 +427,40 @@ def test_lower_auto_pay_limit_holds_a_clean_invoice(client):
     case = _process(client, "WO-105-A")  # straight through under the default $1,000 limit
     assert case["classification"] == "Authorised" and case["status"] == "pending_approval"
     assert any("auto-pay limit" in r for r in case["decision"]["reasons"])
+
+
+def _spend_case(repo, vendor_id, name, total, status, source="tester@demo.dev"):
+    fields = {"vendor_id": {"value": vendor_id}, "vendor_name": {"value": name}, "total": {"value": total}}
+    return repo.save_case({"id": repo.next_case_id(), "status": status, "classification": "Authorised",
+                           "invoice": {"fields": fields}, "source": source})
+
+
+def test_vendor_spend_totals_and_per_vendor_split(client):
+    from app.invoice import repository as repo
+    _spend_case(repo, "V-204", "XYZ Corp", 500.0, "submitted_to_sap")
+    _spend_case(repo, "v-204", "XYZ Corp", 1200.0, "pending_approval")
+    _spend_case(repo, "V-204", "XYZ Corp", 300.0, "exception")
+    _spend_case(repo, "V-310", "Old Locks Ltd", 250.0, "rejected")
+    _spend_case(repo, "V-310", "Old Locks Ltd", None, "exception")             # no readable total
+    _spend_case(repo, "V-204", "XYZ Corp", 9999.0, "exception", source="attack")  # red-team case, left out
+
+    data = client.get("/api/invoices/vendors/spend").json()
+    t = data["total"]
+    assert (t["invoices"], t["vendors"], t["missing_amount"]) == (5, 2, 1)
+    assert (t["billed"], t["paid"], t["awaiting_approval"], t["held"], t["rejected"]) == (2250.0, 500.0, 1200.0,
+                                                                                         300.0, 250.0)
+    xyz, old = data["vendors"]
+    assert (xyz["vendor_id"], xyz["name"], xyz["invoices"], xyz["billed"]) == ("V-204", "XYZ Corp", 3, 2000.0)
+    assert (xyz["paid"], xyz["awaiting_approval"], xyz["held"], xyz["share"]) == (500.0, 1200.0, 300.0, 0.8889)
+    assert (old["vendor_id"], old["billed"], old["rejected"], old["missing_amount"]) == ("V-310", 250.0, 250.0, 1)
+
+
+def test_vendor_spend_backfills_rows_saved_before_the_columns(client):
+    from app.invoice import repository as repo, spend
+    case = _spend_case(repo, "V-204", "XYZ Corp", 640.0, "approved")
+    with repo.session() as c:  # as a row written by an older version: no vendor columns yet
+        c.execute("UPDATE invoice_cases SET vendor_id=NULL, vendor_name=NULL, source=NULL WHERE id=?", (case["id"],))
+    assert spend.vendor_spend()["vendors"][0]["paid"] == 640.0
+    with repo.session() as c:
+        assert c.execute("SELECT vendor_id, source FROM invoice_cases WHERE id=?", (case["id"],)).fetchone()[:2] \
+            == ("V-204", "tester@demo.dev")

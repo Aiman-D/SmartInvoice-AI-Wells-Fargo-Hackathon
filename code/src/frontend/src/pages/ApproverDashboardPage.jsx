@@ -8,6 +8,7 @@ import { OutcomeButton } from '../components/invoice/OutcomeButton';
 import { ReasonCell } from '../components/invoice/Verdict';
 import { ApproverLearning } from '../components/invoice/ApproverLearning';
 import { VendorRiskCard } from '../components/invoice/VendorRisk';
+import { VendorSpendCard } from '../components/invoice/VendorSpend';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ErrorBanner } from '../components/ui/States';
@@ -178,7 +179,8 @@ export function ApproverDashboardPage() {
             />
           </Card>
 
-          {/* Vendor Risk & Approver Learning */}
+          {/* Vendor Spending, Vendor Risk & Approver Learning */}
+          <VendorSpendCard view="approver" refreshKey={refreshKey} />
           <VendorRiskCard refreshKey={refreshKey} />
           {dash?.learning && (
             <ApproverLearning learning={dash.learning} onOpenCase={(id) => openCase(setActiveTab, id)} />
