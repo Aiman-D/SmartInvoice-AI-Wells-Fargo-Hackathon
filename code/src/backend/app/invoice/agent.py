@@ -17,7 +17,10 @@ import time
 import zipfile
 from datetime import date
 from pathlib import Path
-from typing import Any, Optional
+import operator
+from typing import Annotated, Any, Optional, TypedDict
+
+from langgraph.graph import END, START, StateGraph
 
 from app.core.config import settings
 from app.services import ai_service
@@ -219,60 +222,123 @@ def _force_review(cls: dict, extra: list) -> dict:
             "drivers": [c["id"] for c in hits] + list(cls.get("drivers", []))}
 
 
-async def _pipeline(case_id: str, invoice_bytes: bytes, invoice_name: str, wo_bytes: Optional[bytes],
-                    wo_name: Optional[str], use_ai: bool, extra_checks: Optional[list] = None) -> dict:
-    """Extract, look up, validate, classify and decide. Pure with respect to the case record: it
-    returns the new case body and leaves persistence and side effects to the caller."""
-    tr = _Trace()
-    tr.add("plan", "planner", "ok", "Extract invoice, find its work order, validate against master data and rules, "
-           "then submit to SAP only if safe, otherwise email the responsible contact.")
+# ---------------------------------------------------------------- pipeline as a LangGraph state graph
+# Each step is a node; edges carry the control flow. Two things the graph gives us over a straight function:
+#   - conditional edges: the vision model runs only when the extractor is unsure (and AI is on);
+#   - fan-out/fan-in: line matching, the notes reader and the text screen do not depend on each other, so
+#     their model calls run in parallel and the rules wait for all three (lower latency with AI on).
+# Rules still decide: every node is the same deterministic code or a model that can only add REVIEW checks.
+class PipelineState(TypedDict, total=False):
+    case_id: str
+    invoice_bytes: bytes
+    invoice_name: str
+    wo_bytes: Optional[bytes]
+    wo_name: Optional[str]
+    use_ai: bool
+    extra_checks: list
+    trace: Annotated[list, operator.add]
+    inv_doc: dict
+    inv: dict
+    weak: list
+    scanned: bool
+    vision: Optional[dict]
+    wo_record: dict
+    wo_doc: Optional[dict]
+    wo: dict
+    refs: dict
+    lm: tuple
+    na: dict
+    rules_notes: dict
+    screen: tuple
+    checks: list
+    extra: list
+    dups: list
+    inv_sha: str
+    cls: dict
+    decision: dict
+    result: dict
 
-    inv_doc = await asyncio.to_thread(_load, invoice_bytes, invoice_name)
+
+def _row(step: str, tool: str, status: str, summary: str, t0: float) -> list:
+    return [{"ts": _ts(), "step": step, "tool": tool, "status": status, "summary": summary,
+             "ms": (time.perf_counter() - t0) * 1000}]
+
+
+def _wo_known(s: PipelineState):
+    return lambda r: bool(s.get("wo_bytes")) or sample_work_order(r) is not None
+
+
+async def _n_plan(s: PipelineState) -> dict:
+    return {"trace": _row("plan", "planner", "ok", "Extract invoice, find its work order, validate against master "
+                          "data and rules, then submit to SAP only if safe, otherwise email the responsible contact.",
+                          time.perf_counter())}
+
+
+async def _n_extract_invoice(s: PipelineState) -> dict:
+    t0 = time.perf_counter()
+    inv_doc = await asyncio.to_thread(_load, s["invoice_bytes"], s["invoice_name"])
     inv = await asyncio.to_thread(extract_invoice, inv_doc)
-    tr.add("extract_invoice", "documents.extract_invoice", "ok",
-           f"{inv_doc['kind']}, {inv_doc['page_count']} page(s); invoice {val(inv.get('invoice_number')) or 'not found'}, "
-           f"total {money(num(inv.get('total')))}, OCR={'yes' if inv_doc['quality'].get('ocr_used') else 'no'}.")
-
-    vision = None
-    wo_known = lambda r: bool(wo_bytes) or sample_work_order(r) is not None  # noqa: E731
     scanned = bool(inv_doc["quality"].get("ocr_used"))
-    weak = vision_reader.needs_help(inv, wo_known, scanned)
-    if use_ai and weak and vision_reader.available():
-        try:
-            png = await asyncio.to_thread(render_page_png, invoice_bytes, invoice_name)
-            ai_read, provider = await vision_reader.read_invoice_image(png)
-            inv, vision = vision_reader.merge(inv, ai_read, wo_known=wo_known, scanned=scanned)
-            vision["provider"] = provider
-            tr.add("vision_assist", f"vision_reader ({provider})", "ok",
-                   f"Extractor unsure about {', '.join(weak)}; AI filled {vision['filled']}, confirmed "
-                   f"{vision['confirmed']}, rejected {vision['rejected']} after cross-checks.")
-        except Exception as exc:  # noqa: BLE001 - the rules still run on the OCR result
-            vision = {"error": type(exc).__name__}
-            tr.add("vision_assist", "vision_reader", "unavailable", f"Vision model unavailable ({type(exc).__name__}); "
-                   "kept the OCR result.")
+    weak = vision_reader.needs_help(inv, _wo_known(s), scanned)
+    return {"inv_doc": inv_doc, "inv": inv, "scanned": scanned, "weak": weak, "vision": None,
+            "trace": _row("extract_invoice", "documents.extract_invoice", "ok",
+                          f"{inv_doc['kind']}, {inv_doc['page_count']} page(s); invoice "
+                          f"{val(inv.get('invoice_number')) or 'not found'}, total {money(num(inv.get('total')))}, "
+                          f"OCR={'yes' if scanned else 'no'}.", t0)}
 
+
+def _needs_vision(s: PipelineState) -> str:
+    return "vision_assist" if s["use_ai"] and s["weak"] and vision_reader.available() else "work_order"
+
+
+async def _n_vision_assist(s: PipelineState) -> dict:
+    t0, inv = time.perf_counter(), s["inv"]
+    try:
+        png = await asyncio.to_thread(render_page_png, s["invoice_bytes"], s["invoice_name"])
+        ai_read, provider = await vision_reader.read_invoice_image(png)
+        inv, vision = vision_reader.merge(inv, ai_read, wo_known=_wo_known(s), scanned=s["scanned"])
+        vision["provider"] = provider
+        row = _row("vision_assist", f"vision_reader ({provider})", "ok",
+                   f"Extractor unsure about {', '.join(s['weak'])}; AI filled {vision['filled']}, confirmed "
+                   f"{vision['confirmed']}, rejected {vision['rejected']} after cross-checks.", t0)
+    except Exception as exc:  # noqa: BLE001 - the rules still run on the OCR result
+        vision = {"error": type(exc).__name__}
+        row = _row("vision_assist", "vision_reader", "unavailable",
+                   f"Vision model unavailable ({type(exc).__name__}); kept the OCR result.", t0)
+    return {"inv": inv, "vision": vision, "trace": row}
+
+
+async def _n_work_order(s: PipelineState) -> dict:
+    t0, inv = time.perf_counter(), s["inv"]
+    wo_bytes, wo_name = s.get("wo_bytes"), s.get("wo_name")
     wo_ref = val(inv.get("wo_reference"))
+    rows: list = []
     wo_record: dict = {"found": False}
     if wo_bytes:
         wo_name = wo_name or "work_order.pdf"
         wo_record = {"found": True, "source": "uploaded", "filename": wo_name}
-        tr.add("lookup_work_order", "corrigo.lookup", "skipped", f"Work order file supplied by the user ({wo_name}).")
+        rows += _row("lookup_work_order", "corrigo.lookup", "skipped", f"Work order file supplied by the user ({wo_name}).", t0)
     else:
         found = sample_work_order(wo_ref) if wo_ref else None
         if found:
             wo_name, wo_bytes = found
             wo_record = {"found": True, "source": "corrigo (sample data)", "filename": wo_name}
-            tr.add("lookup_work_order", "corrigo.lookup", "ok", f"Found {wo_name} for reference {wo_ref}.")
+            rows += _row("lookup_work_order", "corrigo.lookup", "ok", f"Found {wo_name} for reference {wo_ref}.", t0)
         else:
-            tr.add("lookup_work_order", "corrigo.lookup", "not_found",
-                   f"No work order found for reference {wo_ref or 'n/a'}; case cannot be authorised.")
+            rows += _row("lookup_work_order", "corrigo.lookup", "not_found",
+                         f"No work order found for reference {wo_ref or 'n/a'}; case cannot be authorised.", t0)
     wo_doc, wo = None, {}
     if wo_bytes:
+        t1 = time.perf_counter()
         wo_doc = await asyncio.to_thread(_load, wo_bytes, wo_name)
         wo = await asyncio.to_thread(extract_work_order, wo_doc)
-        tr.add("extract_work_order", "documents.extract_work_order", "ok",
-               f"{val(wo.get('wo_number')) or 'WO'}: authorised {money(num(wo.get('authorized_total')))}.")
+        rows += _row("extract_work_order", "documents.extract_work_order", "ok",
+                     f"{val(wo.get('wo_number')) or 'WO'}: authorised {money(num(wo.get('authorized_total')))}.", t1)
+    return {"wo_bytes": wo_bytes, "wo_name": wo_name, "wo_record": wo_record, "wo_doc": wo_doc, "wo": wo, "trace": rows}
 
+
+async def _n_master_data(s: PipelineState) -> dict:
+    t0, inv, wo = time.perf_counter(), s["inv"], s["wo"]
     vendor_id = val(inv.get("vendor_id")) or val(wo.get("vendor_id"))
     location = val(wo.get("location")) or val(inv.get("location"))
     total = num(inv.get("total"))
@@ -281,83 +347,157 @@ async def _pipeline(case_id: str, invoice_bytes: bytes, invoice_name: str, wo_by
     approval = ref.approval_for(total)
     accounting = ref.accounting_for(location)
     contacts = ref.contacts_for(location) if location else []
-    tr.add("lookup_supplier", "supplier_master.get", "ok" if supplier else "not_found",
-           f"{supplier['name']} ({supplier['status']})" if supplier else f"Vendor {vendor_id} not in supplier master.")
-    tr.add("find_contract", "contracts.find", "ok" if contract else "not_found",
-           f"{contract['contract_id']} valid {contract['valid_from']}..{contract['valid_to']}" if contract
-           else "No contract valid on the invoice date.")
-    tr.add("approval_for", "approval_matrix.lookup", "ok", f"{money(total)} -> {approval['role']}"
-           + (" (auto-eligible)" if approval["auto_eligible"] else " (human approval)"))
-    tr.add("accounting_for", "accounting_map.lookup", "ok",
-           f"{accounting['accounting_unit']} / GL {accounting['gl_account']} / {accounting['cost_centre']}")
+    rows = (_row("lookup_supplier", "supplier_master.get", "ok" if supplier else "not_found",
+                 f"{supplier['name']} ({supplier['status']})" if supplier else f"Vendor {vendor_id} not in supplier master.", t0)
+            + _row("find_contract", "contracts.find", "ok" if contract else "not_found",
+                   f"{contract['contract_id']} valid {contract['valid_from']}..{contract['valid_to']}" if contract
+                   else "No contract valid on the invoice date.", t0)
+            + _row("approval_for", "approval_matrix.lookup", "ok", f"{money(total)} -> {approval['role']}"
+                   + (" (auto-eligible)" if approval["auto_eligible"] else " (human approval)"), t0)
+            + _row("accounting_for", "accounting_map.lookup", "ok",
+                   f"{accounting['accounting_unit']} / GL {accounting['gl_account']} / {accounting['cost_centre']}", t0))
+    return {"refs": {"vendor_id": vendor_id, "location": location, "total": total, "supplier": supplier,
+                     "contract": contract, "approval": approval, "accounting": accounting, "contacts": contacts},
+            "trace": rows}
 
+
+async def _n_match_lines(s: PipelineState) -> dict:
     # Lines the keyword matcher could not place: an LLM may name the contract service (rules still check it).
-    lm_report, lm_check = await line_match.match_lines(wo, inv, use_ai)
-    if lm_report:
-        tr.add("match_lines", "line_match.match_lines", "ok" if lm_check is None or lm_check["status"] == "PASS"
-               else "review", (lm_check or {}).get("reason") or lm_report.get("note", "")[:200])
+    t0 = time.perf_counter()
+    lm_report, lm_check = await line_match.match_lines(s["wo"], s["inv"], s["use_ai"])
+    rows = _row("match_lines", "line_match.match_lines", "ok" if lm_check is None or lm_check["status"] == "PASS"
+                else "review", (lm_check or {}).get("reason") or lm_report.get("note", "")[:200], t0) if lm_report else []
+    return {"lm": (lm_report, lm_check), "trace": rows}
 
-    notes_text = str(val(inv.get("completion_notes")) or "")
-    na = await analyse_notes(val(wo.get("description")) or "", notes_text, use_ai)
+
+async def _n_analyse_notes(s: PipelineState) -> dict:
+    t0, wo, inv = time.perf_counter(), s["wo"], s["inv"]
+    na = await analyse_notes(val(wo.get("description")) or "", str(val(inv.get("completion_notes")) or ""), s["use_ai"])
     rules_notes = na.pop("rules_view")
     na["quantities"]["sd_box"]["requested"] = _qty(wo.get("line_items"), "SD_BOX_MAINT")
     na["quantities"]["sd_box"]["billed"] = _qty(inv.get("line_items"), "SD_BOX_MAINT")
     na["quantities"]["lock"]["requested"] = _qty(wo.get("line_items"), "LOCK_REPLACE")
     na["quantities"]["lock"]["billed"] = _qty(inv.get("line_items"), "LOCK_REPLACE")
-    tr.add("analyse_notes", "notes_ai.analyse_notes", "ok" if na["agreement"] else "disagreement",
-           f"method={na['method']}; {na['rationale'][:160]}")
+    return {"na": na, "rules_notes": rules_notes,
+            "trace": _row("analyse_notes", "notes_ai.analyse_notes", "ok" if na["agreement"] else "disagreement",
+                          f"method={na['method']}; {na['rationale'][:160]}", t0)}
 
-    inv_no, wo_no = val(inv.get("invoice_number")), val(wo.get("wo_number")) or wo_ref
+
+async def _n_screen_text(s: PipelineState) -> dict:
+    # Same text the rules' injection scan reads; if the rules already flag it the screen is skipped (no cost).
+    t0, inv, wo = time.perf_counter(), s["inv"], s["wo"]
+    texts = [inv.get("completion_notes"), inv.get("raw_text"), wo.get("raw_text")] + list(inv.get("annotations") or [])
+    flagged = any(injection_hit(str(val(t) or "")) for t in texts)
+    ts_check, ts_note = await text_screen.screen(inv, s["use_ai"], flagged)
+    return {"screen": (ts_check, ts_note),
+            "trace": _row("screen_text", "text_screen.screen", "review" if ts_check else "ok", ts_note, t0)}
+
+
+async def _n_run_checks(s: PipelineState) -> dict:
+    t0, wo, inv, case_id = time.perf_counter(), s["wo"], s["inv"], s["case_id"]
+    inv_no, wo_no = val(inv.get("invoice_number")), val(wo.get("wo_number")) or val(inv.get("wo_reference"))
     history = [h for h in repo.history_rows()
                if h["status"] in _ACCEPTED and h["id"] != case_id
                and (_n(h["invoice_number"]) == _n(inv_no) or _n(h["wo_number"]) == _n(wo_no))
                and not (_n(h["invoice_number"]) == _n(inv_no) and _n(h["wo_number"]) == _n(wo_no))]
     ctx = {"history": history, "today": date.today().isoformat(), "case_id": case_id,
-           "quality": {"invoice": inv_doc["quality"], "work_order": (wo_doc or {}).get("quality") or {}}}
-    checks = run_checks(wo, inv, rules_notes, ctx)
-    flagged = any(c["id"] == "security.injection" and c["status"] != "PASS" for c in checks)
-    ts_check, ts_note = await text_screen.screen(inv, use_ai, flagged)
-    tr.add("screen_text", "text_screen.screen", "review" if ts_check else "ok", ts_note)
-
+           "quality": {"invoice": s["inv_doc"]["quality"], "work_order": (s.get("wo_doc") or {}).get("quality") or {}}}
+    checks = run_checks(wo, inv, s["rules_notes"], ctx)
+    lm_check, ts_check = s["lm"][1], s["screen"][0]
     # Exact same file already filed on another live case (a re-sent PDF is the cheapest duplicate payment).
-    inv_sha = repo.sha256_hex(invoice_bytes)
+    inv_sha = repo.sha256_hex(s["invoice_bytes"])
     dups = repo.find_hash_duplicates(inv_sha, case_id)
     extra = [chk("duplicate.file_hash", "Duplicate file (SHA-256)", "duplicate", "REVIEW" if dups else "PASS",
                  (f"The identical invoice file was already submitted on {', '.join(dups)}; it is not processed "
                   "as a new invoice and needs a person to confirm." if dups
                   else "No other case holds this exact invoice file."),
                  [{"doc": "invoice", "field": "file_sha256", "value": inv_sha[:16], "source": None}] if dups else [],
-                 "critical")] + ([lm_check] if lm_check else []) + ([ts_check] if ts_check else []) + list(extra_checks or [])
+                 "critical")] + ([lm_check] if lm_check else []) + ([ts_check] if ts_check else []) + list(s.get("extra_checks") or [])
     checks += extra
     bad = _bad_checks(checks)
-    tr.add("run_checks", "rules.run_checks", "ok",
-           f"{len(checks) - len(bad)}/{len(checks)} checks passed" + (": " + ", ".join(c["id"] for c in bad) if bad else "."))
-    cls = _force_review(classify(wo, inv, rules_notes, checks), extra)
-    tr.add("classify", "rules.classify", "ok", f"{cls['classification']} (confidence {cls['confidence']:.0%}).")
-    decision = decide(cls, checks, total)
-    cf = counterfactual.what_would_pass(wo, inv, rules_notes, ctx, cls, decision)
-    tr.add("decide", "rules.decide", "ok", f"Route: {decision['route']}.")
+    return {"checks": checks, "extra": extra, "dups": dups, "inv_sha": inv_sha, "refs": {**s["refs"], "ctx": ctx},
+            "trace": _row("run_checks", "rules.run_checks", "ok", f"{len(checks) - len(bad)}/{len(checks)} checks passed"
+                          + (": " + ", ".join(c["id"] for c in bad) if bad else "."), t0)}
 
+
+async def _n_classify(s: PipelineState) -> dict:
+    t0 = time.perf_counter()
+    cls = _force_review(classify(s["wo"], s["inv"], s["rules_notes"], s["checks"]), s["extra"])
+    return {"cls": cls, "trace": _row("classify", "rules.classify", "ok",
+                                      f"{cls['classification']} (confidence {cls['confidence']:.0%}).", t0)}
+
+
+async def _n_decide(s: PipelineState) -> dict:
+    t0, wo, inv, refs, cls, checks = time.perf_counter(), s["wo"], s["inv"], s["refs"], s["cls"], s["checks"]
+    decision = decide(cls, checks, refs["total"])
+    cf = counterfactual.what_would_pass(wo, inv, s["rules_notes"], refs["ctx"], cls, decision)
+    inv_no, wo_no = val(inv.get("invoice_number")), val(wo.get("wo_number")) or val(inv.get("wo_reference"))
+    wo_doc, inv_doc, wo_bytes = s.get("wo_doc"), s["inv_doc"], s.get("wo_bytes")
     case: dict[str, Any] = {
-        "id": case_id, "status": "exception", "classification": cls["classification"],
+        "id": s["case_id"], "status": "exception", "classification": cls["classification"],
         "confidence": cls["confidence"], "rationale": cls["rationale"], "decision": decision,
         "counterfactuals": cf,
         "work_order": ({"fields": _fields(wo), "line_items": wo.get("line_items", []), "document": _doc_summary(wo_doc)}
                        if wo_doc else {"fields": {}, "line_items": [], "document": None}),
         "invoice": {"fields": _fields(inv), "line_items": inv.get("line_items", []),
                     "annotations": inv.get("annotations", []), "document": _doc_summary(inv_doc)},
-        "linked": {"work_order_record": wo_record, "supplier": supplier, "contract": contract,
-                   "rate_card": (contract or {}).get("rate_card"), "approval": approval,
-                   "accounting": accounting, "contacts": contacts},
-        "notes_analysis": na, "vision": vision, "line_match": lm_report, "checks": checks, "payment_request": None, "sap_submission": None,
-        "exception_email": None, "trace": tr.rows, "overrides": [], "created_at": _ts(),
-        "rule_version": RULE_VERSION,
-        "idempotency_key": idempotency_key(vendor_id, inv_no, total, wo_no),
-        "file_sha256": {"invoice": inv_sha, "work_order": repo.sha256_hex(wo_bytes) if wo_bytes else None},
-        "duplicate_of": dups,
+        "linked": {"work_order_record": s["wo_record"], "supplier": refs["supplier"], "contract": refs["contract"],
+                   "rate_card": (refs["contract"] or {}).get("rate_card"), "approval": refs["approval"],
+                   "accounting": refs["accounting"], "contacts": refs["contacts"]},
+        "notes_analysis": s["na"], "vision": s.get("vision"), "line_match": s["lm"][0], "checks": checks,
+        "payment_request": None, "sap_submission": None, "exception_email": None, "overrides": [],
+        "created_at": _ts(), "rule_version": RULE_VERSION,
+        "idempotency_key": idempotency_key(refs["vendor_id"], inv_no, refs["total"], wo_no),
+        "file_sha256": {"invoice": s["inv_sha"], "work_order": repo.sha256_hex(wo_bytes) if wo_bytes else None},
+        "duplicate_of": s["dups"],
     }
-    return {"case": case, "wo": wo, "inv": inv, "cls": cls, "checks": checks, "decision": decision,
-            "location": location, "tr": tr, "wo_bytes": wo_bytes, "wo_name": wo_name, "inv_no": inv_no}
+    return {"decision": decision, "result": {"case": case, "inv_no": inv_no},
+            "trace": _row("decide", "rules.decide", "ok", f"Route: {decision['route']}.", t0)}
+
+
+def _build_graph():
+    g = StateGraph(PipelineState)
+    for name, fn in [("plan", _n_plan), ("extract_invoice", _n_extract_invoice), ("vision_assist", _n_vision_assist),
+                     ("work_order", _n_work_order), ("master_data", _n_master_data), ("match_lines", _n_match_lines),
+                     ("analyse_notes", _n_analyse_notes), ("screen_text", _n_screen_text),
+                     ("run_checks", _n_run_checks), ("classify", _n_classify), ("decide", _n_decide)]:
+        g.add_node(name, fn)
+    g.add_edge(START, "plan")
+    g.add_edge("plan", "extract_invoice")
+    g.add_conditional_edges("extract_invoice", _needs_vision, ["vision_assist", "work_order"])
+    g.add_edge("vision_assist", "work_order")
+    g.add_edge("work_order", "master_data")
+    for branch in ("match_lines", "analyse_notes", "screen_text"):  # independent: run in parallel
+        g.add_edge("master_data", branch)
+    g.add_edge(["match_lines", "analyse_notes", "screen_text"], "run_checks")
+    g.add_edge("run_checks", "classify")
+    g.add_edge("classify", "decide")
+    g.add_edge("decide", END)
+    return g.compile()
+
+
+PIPELINE = _build_graph()
+
+
+def pipeline_mermaid() -> str:
+    """The pipeline graph as Mermaid text, drawn from the compiled graph itself."""
+    return PIPELINE.get_graph().draw_mermaid()
+
+
+async def _pipeline(case_id: str, invoice_bytes: bytes, invoice_name: str, wo_bytes: Optional[bytes],
+                    wo_name: Optional[str], use_ai: bool, extra_checks: Optional[list] = None) -> dict:
+    """Extract, look up, validate, classify and decide by running the graph. Pure with respect to the case
+    record: it returns the new case body and leaves persistence and side effects to the caller."""
+    s = await PIPELINE.ainvoke({"case_id": case_id, "invoice_bytes": invoice_bytes, "invoice_name": invoice_name,
+                                "wo_bytes": wo_bytes, "wo_name": wo_name, "use_ai": use_ai,
+                                "extra_checks": list(extra_checks or []), "trace": []})
+    tr = _Trace()
+    tr.rows = list(s["trace"])
+    case = s["result"]["case"]
+    case["trace"] = tr.rows
+    return {"case": case, "wo": s["wo"], "inv": s["inv"], "cls": s["cls"], "checks": s["checks"],
+            "decision": s["decision"], "location": s["refs"]["location"], "tr": tr, "wo_bytes": s.get("wo_bytes"),
+            "wo_name": s.get("wo_name"), "inv_no": s["result"]["inv_no"]}
 
 
 def _audit_pipeline(case: dict, p: dict, actor: str) -> None:

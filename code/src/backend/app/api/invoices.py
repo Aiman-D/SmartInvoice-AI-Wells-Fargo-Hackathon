@@ -112,6 +112,13 @@ async def batch(use_ai: bool = False):
     return {"rows": result["rows"], "metrics": result["metrics"], "outcome_url": "/api/invoices/outcome.xlsx"}
 
 
+@router.get("/graph")
+def pipeline_graph():
+    """The agent pipeline as a LangGraph graph (Mermaid), drawn from the compiled graph the agent runs."""
+    return {"mermaid": agent.pipeline_mermaid(), "parallel": ["match_lines", "analyse_notes", "screen_text"],
+            "conditional": {"extract_invoice": ["vision_assist", "work_order"]}}
+
+
 @router.get("/outcome.xlsx")
 async def outcome_xlsx():
     """The filled organiser outcome.xlsx. Uses the latest batch run; if none has run yet, runs the 20 samples now
