@@ -10,7 +10,6 @@ import hashlib
 import os
 import re
 import smtplib
-import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
@@ -19,6 +18,7 @@ from typing import Any, Optional
 import httpx
 
 from app.core.config import settings
+from app.services import db
 from app.services.audit import audit_log
 from app.services.guardrails import PII_PATTERNS
 
@@ -648,7 +648,7 @@ def dispatch_notification(
                 "provider_message_id": mail["id"] if mail else None,
                 "triggered_by": actor, "sent_at": mail["sent_at"] if mail else repo.now(),
             })
-        except sqlite3.IntegrityError:
+        except db.IntegrityError:
             existing = repo.get_active_notification_by_dedup(dedup_key) if dedup_key else None
             if existing:
                 return {**existing, "deduplicated": True}
@@ -667,7 +667,7 @@ def dispatch_notification(
             "body_preview": msg["body"], "status": "pending", "attempts": 0,
             "max_attempts": max_attempts, "triggered_by": actor,
         })
-    except sqlite3.IntegrityError:
+    except db.IntegrityError:
         existing = repo.get_active_notification_by_dedup(dedup_key) if dedup_key else None
         if existing:
             return {**existing, "deduplicated": True}

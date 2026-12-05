@@ -76,3 +76,29 @@ def test_guardrail_blocks_and_record_changes_are_audited(client):
     events = audit_log.list_events(50)
     assert any(e["category"] == "guardrail" and "Blocked prompt injection" in e["action"] for e in events)
     assert any(e["category"] == "records" and "REC-1041" in e["action"] and e["actor"] == "company@demo.dev" for e in events)
+
+
+def test_rate_limit_per_real_client_behind_proxy(client, monkeypatch):
+    """Behind our load balancer each client keeps its own limit; without the setting the header is ignored."""
+    monkeypatch.setattr(settings, "RATE_LIMIT_ENABLED", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_AUTH_PER_MIN", 2)
+    import time as _time
+    from types import SimpleNamespace
+    from app.core import middleware as _mw
+    monkeypatch.setattr(_mw, "time", SimpleNamespace(time=lambda: 120_030.0, perf_counter=_time.perf_counter))
+
+    def login(xff):
+        return client.post("/api/auth/login", json={"email": "x@y.z", "password": "wrong"},
+                           headers={"X-Forwarded-For": xff}).status_code
+
+    rate_limiter.reset()
+    try:
+        monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
+        assert [login("203.0.113.5"), login("203.0.113.5"), login("203.0.113.5")] == [401, 401, 429]
+        assert login("198.51.100.7") == 401                 # another client is not blocked
+        assert login("6.6.6.6, 198.51.100.7") == 401        # a forged first entry does not change the bucket
+        rate_limiter.reset()
+        monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", False)
+        assert [login("1.1.1.1"), login("2.2.2.2"), login("3.3.3.3")] == [401, 401, 429]  # header ignored
+    finally:
+        rate_limiter.reset()

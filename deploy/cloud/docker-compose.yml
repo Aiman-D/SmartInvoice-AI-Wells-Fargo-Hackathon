@@ -1,0 +1,71 @@
+# Cloud-style stack: Postgres + scalable app replicas behind nginx + Prometheus + Grafana.
+# Works with no setup: fixed demo passwords below. Grafana login: admin / smartinvoice.
+# For a real deployment, override them in a .env file (see .env.example).
+#   docker compose up -d --build --scale app=2
+# App: http://localhost:8080   Grafana: http://localhost:3000   Prometheus: http://localhost:9090
+# With a managed database (Neon, Supabase, RDS, Cloud SQL), set DATABASE_URL in .env and drop the postgres service.
+name: smartinvoice-cloud
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: smartinvoice
+      POSTGRES_USER: smartinvoice
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smartinvoice}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartinvoice -d smartinvoice"]
+      interval: 5s
+      retries: 10
+    networks: [backend]          # not published to the host
+
+  app:
+    build: {context: ../.., dockerfile: Dockerfile}
+    env_file: [{path: .env, required: false}]   # optional: AI keys or overrides
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql://smartinvoice:${POSTGRES_PASSWORD:-smartinvoice}@postgres:5432/smartinvoice}
+      ALLOW_DEMO_ROLE_SWITCH: ${ALLOW_DEMO_ROLE_SWITCH:-false}
+      JWT_SECRET: ${JWT_SECRET:-smartinvoice-demo-jwt-secret}   # same on every replica
+      TRUST_PROXY_HEADERS: "true"   # nginx is the only way in, so its X-Forwarded-For is trusted
+    depends_on: {postgres: {condition: service_healthy}}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/ready', timeout=3)"]
+      interval: 10s
+      retries: 5
+    networks: [backend, frontend]
+
+  nginx:
+    image: nginx:1.27-alpine
+    volumes: [./nginx.conf:/etc/nginx/conf.d/default.conf:ro]
+    ports: ["8080:80"]
+    depends_on: [app]
+    networks: [frontend]
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    volumes: [./prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["127.0.0.1:9090:9090"]
+    networks: [frontend]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-smartinvoice}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"     # dashboards open without typing a login (admin login still works)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/smartinvoice.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [frontend]
+
+volumes:
+  pgdata:
+
+networks:
+  backend: {internal: true}     # the database network has no route out
+  frontend: {}

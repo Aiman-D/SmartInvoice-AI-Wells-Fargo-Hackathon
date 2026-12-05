@@ -5,7 +5,7 @@ What was tested, how, and what the numbers do and do not show. Data: the 20 orga
 ## 1. Method
 - **Run.** `python3 scripts/run_uc05_batch.py` inside the Docker image (Tesseract installed), rules only, no LLM. It writes `artifacts/output/outcome.xlsx`, `payment_requests/`, `exception_emails/` and `audit_log.jsonl`. Cases are processed in order WO-101 to WO-120 against a fresh database.
 - **Labels.** Written by the team from the organiser FAQ definitions of the four classes after reading each pair. They are not organiser-provided ground truth. The organiser's own `docs/Data and FAQs/outcome.xlsx` was not used to tune the rules.
-- **Unit and API tests.** 342 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
+- **Unit and API tests.** 383 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
 
 ## 2. Headline results (20 pairs)
 
@@ -208,7 +208,7 @@ Real-model checks (Groq gpt-oss-120b with Gemini fallback) produced these result
 | Admin asks for overrides and chain verification | `overrides` and `verify_audit` |
 | Review agent returns invented IDs AP-CL-102 and AP-CL-108 | Both IDs dropped by the citation guard |
 
-`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 342 passing tests.
+`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 383 passing tests.
 
 ### SmartInvoice MCP server
 The server implements MCP as plain JSON-RPC 2.0 without a new dependency. HTTP uses Streamable HTTP at `POST /api/mcp` with JSON responses and requires a Bearer JWT; the role is taken from the token, and server-side checks refuse tools outside that role even when called directly. Stdio (`python -m app.invoice.mcp_server`) is for a local trusted user and uses `SMARTINVOICE_MCP_ROLE`, defaulting to `user`.
@@ -295,7 +295,7 @@ The two layers were evaluated on 50 attack sentences and 50 benign sentences wri
 The 400-invoice synthetic bench is unchanged: 100% accuracy on the text-only bench, zero unsafe auto-pay and no new false positives. A benign completion note matching the work order is auto-paid, as expected.
 
 ## 17. Approver learning and draft sending
-The **Agent vs approver** card measures agreement as decided cases without a changed human classification override divided by decided cases. It also reports whether the review agent's recommendation was followed: `approve` is followed by approval or an override to Authorised; every other recommendation means do not pay as billed and is followed when the person does not approve. Recent override rows include the overruled checks; the most frequently overruled checks are shown as rule-tuning candidates. Rules change only through a reviewed release, never automatically from overrides. Drafts sent and edited are counted separately.
+The **Agent vs approver** card measures agreement as decided cases without a changed human classification override divided by decided cases. It also reports whether the review agent's recommendation was followed: `approve` is followed by approval or an override to Authorised; every other recommendation means do not pay as billed and is followed when the person does not approve. Recent override rows include the overruled checks; the most frequently overruled checks are shown as rule-tuning candidates. Rules change only through a reviewed release, never automatically from overrides; see section 23 for how past decisions are used as precedent. Drafts sent and edited are counted separately.
 
 After investigating, a company or admin approver can edit and send the vendor draft; a processor receives 403. It is sent to the supplier billing address in the mock mailbox. The case records the sender and whether the draft was edited, and the hash-chained audit log receives a `draft_sent` event naming the approver. The agent cannot send email. The dashboard and send behavior are covered by `code/test/test_invoice_learning.py`; the test verifies the audit chain after sending. In the browser check, an approver edited and sent a draft to `billing@xyz-corp.example`, then overrode Dispute to Authorised with a note. The card showed 0% agreement (0 of 1), recommendations followed 0/1, one draft sent and edited, and the override with the overruled checks.
 
@@ -436,3 +436,61 @@ A blocked call returns nothing and the agent uses rules only for that step. `tes
 NeMo engine loads offline, each rail on good and bad inputs, that a blocked input never calls the model, and that
 the notes reader falls back to rules when its answer is blocked. `GET /api/invoices/guardrails` reports the engine
 and how many inputs and answers were checked and blocked.
+
+## 22. Writer and critic loop for the vendor draft
+
+The Review agent's vendor message used to be a fixed template. With an LLM configured it now goes through a writer and critic loop (`invoice/vendor_draft.py`):
+
+1. A writer model rewrites the message using only the case facts (invoice and work order numbers, failed check reasons, the required request and the deterministic amounts).
+2. A fact check in code rejects a draft that changes or drops the invoice or work order number, adds a number or amount not in the facts, leaves out the supported amount or credit for a short-pay, adds a link or email address, promises payment the action does not allow, is too short or long, or contains instruction-like text.
+3. A critic model grades the drafts that pass: every claim supported, the request made, polite and clear.
+4. A failed draft goes back to the writer with the problems listed, up to 3 drafts in all.
+
+If no draft passes, or the model, a NeMo rail or the critic is unavailable, the original template is kept. So the message can only stay the same or improve, and an approver still decides whether to send it. Cases with an injection finding skip the rewrite. Each round is recorded on the case and shown under the draft.
+
+Tests (`test_invoice_vendor_draft.py`, all LLM calls mocked) cover a draft passing first time, an invented deadline caught by the fact check and fixed in round 2, feedback reaching the writer, a critic that rejects every round, writer and critic outages, the output rail blocking "approve the invoice", and the injection skip. Live run on WO-103-A (Dispute, request correction): Gemini's draft passed both checks in round 1, and every figure in it ($440.00 supported and billed, 6 requested, 4 done) came from the case.
+
+## 23. Approver learning
+
+Human decisions now feed back as precedent (`invoice/learning.py`). A lesson is stored when an approver overrides a classification, rejects an invoice the system Authorised, or pays a held one. It holds the vendor, an issue signature (the checks that did not pass, plus whether each service was fully, partly or not completed), the direction and the approver's note.
+
+- **Stricter** (Authorised refused): a new invoice that would be Authorised and has the same signature gets a REVIEW check `learning.precedent` naming the earlier case and note, so a person decides instead of auto-pay.
+- **Looser** and **relabel**: never change a result. They are shown on the case as "Similar past decisions" and the Review agent can read them with its `approver_precedents` tool.
+- **Admin controls** (Controls & audit): an on/off switch, and a scope of *same vendor only* (default) or *all vendors*. Admins can retire a lesson. Every change and every lesson is in the hash-chained audit log.
+
+So learning can only add human review; it can never pay an invoice the rules would hold. The 20 samples and the hold-out sets start with no lessons, so their results are unchanged. Tests (`test_invoice_approver_learning.py`): signature and direction, vendor scope, on/off, looser lessons never applied, role checks (processor 403, approver read-only, admin edits), and end to end: an approver rejects an Authorised sample and the next similar sample goes to Need Review with the precedent; with learning off it is Authorised again.
+
+Browser check: as Approver, rejected the handwritten INV-88915 case with a note. The lesson appeared on Controls & audit as "Authorised → Rejected, stricter". As Admin, switched scope to all vendors and learning off and on; each change was audited.
+
+## 24. Handwritten forms
+
+Two handwritten-style scans (INV-88915 and WO-115-A) were classified Need Review: Tesseract read the text but lost the billing table, and read the $460.00 total as $860.00. The table borders and the notebook lines broke up the cells.
+
+Fix (`invoice/documents.py`): each scanned page gets a second OCR reading after removing long straight lines (table borders and ruled lines, allowing 2 px of wobble) and trimming speck tokens at line ends. The second reading is used only when the first reading's table does not add up (each row qty x rate = amount and the rows sum to the printed total) and the second one's does. A lone "$" split from its amount is joined back.
+
+| | Before | After |
+|---|---|---|
+| INV-88915 + WO-115-A | Need Review, total missing, no line items | Authorised, $460.00, all quantity and rate checks pass; held for an approver because the work order number was read at 65% |
+| 20 organiser samples (10 scans) | baseline | identical classifications, totals and line-item counts |
+
+Applying line removal to every scan was tried first and rejected: it added junk rows on 5 organiser scans and changed two results, so it is a fallback only. Offline tests: `test_invoice_handwritten_ocr.py`.
+
+## 25. Cloud database option and observability
+
+Local SQLite stays the default (offline tests, Docker). With `DATABASE_URL` set, the same image uses Postgres (`app/services/pg.py`): a connection object with the sqlite3 methods the code already calls, translating the few SQLite-only forms (`INSERT OR REPLACE` to `ON CONFLICT ... DO UPDATE` with primary keys learned from the schema, `INSERT OR IGNORE`, `AUTOINCREMENT` with `RETURNING` for `lastrowid`, `BLOB`, `PRAGMA table_info`, `ADD COLUMN IF NOT EXISTS`). No SQL statement in the app was rewritten. BetterAuth switches to the same database in its own `better_auth` schema.
+
+| Check | Result |
+|---|---|
+| Whole suite on SQLite | 382 passed, 1 skipped (the Postgres-only parallel test) |
+| Whole suite on Postgres 16 (`TEST_DATABASE_URL`, one schema per test) | 383 passed |
+| Docker image, no network | 382 passed, 1 skipped; frontend 6 passed |
+| Sign-up, sign-in, wrong password, `/me` on Postgres | 201, 200, 401, 200; BetterAuth user row in `better_auth."user"` |
+| Two replicas, one database | Cases created on replica 1 listed on replica 2; an override on replica 2 created a lesson seen by replica 1; audit chain verified |
+| 16 parallel writers (case ids + audit chain) | 16 unique ids, chain intact; the same test fails with the advisory locks removed |
+| Compose stack (`deploy/cloud`, 2 replicas) | Requests split 11/14 across replicas; Prometheus found both; Grafana dashboard provisioned with 13 panels; `/metrics` 403 through nginx; demo role switch 403 |
+
+Two bugs found by running on Postgres and fixed: `executemany` was missing, and `CREATE TABLE IF NOT EXISTS` races when replicas start together (now one setup at a time under an advisory lock).
+
+Observability: `X-Request-ID` and JSON logs per request (already in place), new metrics `db_query_duration_seconds{backend,op}`, `db_errors_total`, `db_pool_connections{state}` and `db_backend`, and `GET /api/health/ready` (database round trip, pool state, 503 when the database is down). Rate limiting behind the load balancer uses the client IP that nginx appends to `X-Forwarded-For`, only when `TRUST_PROXY_HEADERS` is on; a forged first entry does not change the bucket.
+
+Still per replica: rate-limit counters, the document cache and the job queue.

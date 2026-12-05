@@ -123,3 +123,33 @@ def test_register_requested_role_and_invite_code(client):
         assert ok_res.json()["user"]["requested_role"] == ""
     finally:
         settings.APPROVER_INVITE_CODE = old
+
+
+def test_self_register_defaults_to_user_role(client):
+    res = client.post(
+        "/api/auth/register",
+        json={
+            "name": "Default User",
+            "email": "default-user@test.dev",
+            "password": "password123",
+        },
+    )
+    assert res.status_code == 201
+    assert res.json()["user"]["role"] == "user"
+    assert res.json()["user"]["requested_role"] == ""
+
+
+def test_me_reflects_live_role_after_admin_change(client):
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Live Role", "email": "live-role@test.dev", "password": "password123", "role": "company"},
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    from app.services.db import db_session
+
+    with db_session() as conn:
+        conn.execute("UPDATE users SET role = 'company' WHERE email = ?", ("live-role@test.dev",))
+    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 200
+    assert me.json()["role"] == "company"

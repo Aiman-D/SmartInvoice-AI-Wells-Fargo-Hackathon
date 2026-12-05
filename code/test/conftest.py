@@ -27,6 +27,10 @@ def client(tmp_path):
 
     db_file = tmp_path / "test_app.db"
     settings.SQLITE_DB_PATH = str(db_file)
+    # Optional: TEST_DATABASE_URL=postgresql://... runs the suite on Postgres, one throwaway schema per test.
+    pg_url = os.environ.get("TEST_DATABASE_URL", "")
+    settings.DATABASE_URL = pg_url
+    settings.DATABASE_SCHEMA = f"t_{tmp_path.name.lower().replace('-', '_')[-40:]}" if pg_url else "public"
     settings.MOCK_MODE = True
     settings.AI_PROVIDER = "mock"
     settings.EMAIL_PROVIDER = "mock"
@@ -57,3 +61,8 @@ def client(tmp_path):
 
     with TestClient(app) as tc:
         yield tc
+    if pg_url:
+        from app.services import pg
+        with pg.pool(pg_url, 1, 4, 15000).connection() as raw:
+            raw.execute(f'DROP SCHEMA IF EXISTS "{settings.DATABASE_SCHEMA}" CASCADE')
+        settings.DATABASE_URL = ""

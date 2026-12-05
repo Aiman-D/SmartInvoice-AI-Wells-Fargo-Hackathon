@@ -75,7 +75,8 @@ See [Scale and reliability](#scale-and-reliability).
 | **Already processed** | A re-sent invoice file is recognised by its hash, and the existing case is offered instead of a new run | Process invoice |
 | **What would make this pass?** | Re-runs the rules on corrected copies of the invoice: bill the completed quantity, the contract rate, drop unrequested lines. It shows each fix, its clause and the resulting route, and what still needs a person. No AI | Case page |
 | **Policy citations** | Every recommendation cites the AP policy or contract clause it relies on; a citation that wasn't actually retrieved is dropped | Case page, Ask AI |
-| **Review agent** | Investigates an exception with read-only tools and recommends an action, a supported amount and a draft vendor message. It can't approve or pay | Case page |
+| **Approver learning** | When an approver overrides a case, rejects one the system Authorised, or pays a held one, the decision is kept as a lesson. A stricter lesson holds the next matching invoice for a person; looser ones are only shown as precedent. An admin turns it on or off and chooses same vendor only or all vendors | Controls & audit, case page |
+| **Review agent** | Investigates an exception with read-only tools and recommends an action, a supported amount and a draft vendor message. The draft goes through a writer and critic loop: an LLM rewrites it, code checks every number against the case, a critic model grades it, and a failed draft is redone (3 tries) or the plain template is kept. It can't approve or pay | Case page |
 | **Send this draft** | An approver edits and sends the agent's vendor draft; the audit log names who sent it and whether they edited it | Case page |
 | **Role-scoped Ask AI** | A chat assistant over cases and policy. Each fixed, read-only tool checks the user's role on the server, results are PII-redacted, and every answer cites its sources | Ask AI button |
 | **MCP server** | The same role-scoped tools over the Model Context Protocol, so Claude Code, Copilot or any MCP client can query accounts payable with the same permissions. Tested with Claude Code as a real client | Integrations, `/api/mcp` |
@@ -236,7 +237,7 @@ What happens to one invoice, which part of the code does it, and with what techn
 |:-:|---|---|---|---|
 | 1 | **Upload** | The UI sends the invoice, and optionally the work order. The file type is checked from its first bytes, size limit 10 MB | `api/invoices.py` | FastAPI, python-multipart |
 | 2 | **Cache check** | The same file (by its sha256) is never read twice | `invoice/cache.py` | SQLite + in-memory LRU |
-| 3 | **Read the document** | Text PDFs are read directly with positions. Scans are straightened, cleaned and run through OCR | `invoice/documents.py` | pypdf, pypdfium2, Tesseract (pytesseract), Pillow |
+| 3 | **Read the document** | Text PDFs are read directly with positions. Scans are straightened, cleaned and run through OCR. Each scan also gets a second reading with table borders and ruled lines removed; it is used only when the first reading's billing table does not add up and the second one's does (handwritten forms) | `invoice/documents.py` | pypdf, pypdfium2, Tesseract (pytesseract), Pillow |
 | 3a | **AI vision reader (optional)** | Runs only when the extractor is unsure (field < 85%), or when a confident scan value fails a cross-check. Accepts a value only if it passes format, supplier, work-order and line-maths checks. OCR + AI agreement → 88%, AI-only → 80% (always human-confirmed) | `invoice/vision_reader.py` | Groq `qwen/qwen3.8-27b` (open-weight), Gemini fallback |
 | 4 | **Extract fields** | Supplier, invoice number, WO reference, line items, total, tax, notes. Each has a value, a confidence and its box on the page | `invoice/documents.py` | Regex with OCR-noise tolerance |
 | 5 | **Read the notes** | Works out how many boxes and locks were done, and whether each was maintained, replaced or only inspected. Handles number words, hedging and contradictions | `invoice/quantities.py` | Pure Python rules |
@@ -248,7 +249,7 @@ What happens to one invoice, which part of the code does it, and with what techn
 | 10 | **Decision gate** | Pays automatically only if Authorised **and** every check passes **and** confidence ≥ 85% **and** amount ≤ $1,000 | `invoice/rules.py` (`decide`) | Deterministic Python |
 | 11a | **Pay** (safe) | Builds the SAP payment request and submits it with a pay-once key | `invoice/payment.py` | JSON + `Idempotency-Key` header |
 | 11b | **Escalate** (not safe) | Emails the right contact, with a one-time vendor link, and queues the case | `invoice/agent.py`, `api/vendor.py` | Mock mailbox, hashed one-time tokens |
-| 11c | **Review agent (optional)** | On an exception case, the agent uses read-only tools including `search_policy`, works out the evidence-supported amount and recommends an action plus a vendor draft. Policy citations are checked against retrieved clauses; recommendation only. Works offline with a scripted planner | `invoice/review_agent.py`, `invoice/policy.py` | Groq gpt-oss-120b JSON tool loop (max 6 calls), scripted fallback |
+| 11c | **Review agent (optional)** | On an exception case, the agent uses read-only tools including `search_policy`, works out the evidence-supported amount and recommends an action plus a vendor draft. Policy citations are checked against retrieved clauses. The vendor draft is rewritten by a writer model and graded by a fact check in code and a critic model, with up to 3 drafts and the template as fallback (`invoice/vendor_draft.py`); recommendation only. Works offline with a scripted planner | `invoice/review_agent.py`, `invoice/policy.py` | Groq gpt-oss-120b JSON tool loop (max 6 calls), scripted fallback |
 | 12 | **Human decision** | An approver approves, rejects or overrides, with a note. Maker-checker is enforced | `api/invoices.py` | JWT roles (RBAC) |
 | 13 | **Audit** | Every step is written to a hash-chained log. `/audit/verify` checks the chain | `invoice/repository.py` | SQLite + sha256 |
 | 14 | **Report** | `outcome.xlsx` in the organisers' exact six-column format | `invoice/outcome.py` | openpyxl |
@@ -273,6 +274,18 @@ Open **http://localhost:8000**, then **Process invoice**, pick a sample (for exa
 | Turn on the optional LLM | Copy `.env.example` to `.env`, add one provider key, then run with `--env-file .env` (never commit `.env`) |
 
 The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tesseract installed, the scanned samples go to Need Review with "OCR engine unavailable", so use Docker to reproduce the results.
+
+### Local or cloud database
+**Local (default).** With no `DATABASE_URL`, everything is stored in SQLite inside the container, including BetterAuth's accounts. This is what the offline tests and the Docker run above use.
+
+**Cloud (optional).** Set `DATABASE_URL=postgresql://...` and the same image stores every table in Postgres, including BetterAuth's (in its own `better_auth` schema). A ready stack is in [`deploy/cloud`](deploy/cloud/README.md): Postgres, app replicas behind nginx, Prometheus and Grafana.
+
+```bash
+cd deploy/cloud && cp .env.example .env   # fill in the three secrets
+docker compose up -d --build --scale app=2
+```
+
+To use a managed Postgres (Neon, Supabase, RDS, Cloud SQL), put its URL in `DATABASE_URL`; remote hosts get TLS automatically. To check the whole suite against Postgres: `TEST_DATABASE_URL=postgresql://... python3 -m pytest code/test` (each test gets its own schema).
 
 ### Pages
 | URL | Page |
@@ -307,7 +320,7 @@ Workspace pages need a sign-in, and each role only sees its own pages. Sign-up a
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
 | Sign-up and sign-in | BetterAuth (Node, internal only) | Stores and checks passwords; FastAPI issues the role token |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
-| Testing | pytest (offline, LLM mocked), fpdf2 | 342 tests, synthetic bench PDFs |
+| Testing | pytest (offline, LLM mocked), fpdf2 | 383 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |
 
 ## Security
@@ -363,7 +376,8 @@ The target is about 1,500 invoices a month. A text invoice takes about 0.2 s, an
 - **Jobs:** `POST /api/ops/jobs` runs batches on 4 worker threads with live progress. PDFium is not thread-safe, so it runs under a lock while OCR runs in parallel.
 - **Metrics:** `/metrics` in Prometheus format (requests, latency, cases by route, cache hits, 429s, jobs).
 - **Measured:** a 1,000-invoice bench processed **1,405 invoices/min**, p50 165 ms, p95 200 ms.
-- **Scaling out (not built):** SQLite → Postgres, thread pool → a queue (Redis or SQS) with workers, rate limits and cache → a shared store, then several identical API replicas.
+- **Scaling out:** with `DATABASE_URL` set, the app keeps no state of its own, so several replicas can share one Postgres behind a load balancer (`deploy/cloud`). Advisory locks keep case ids and the audit hash chain unique across replicas, and `/api/health/ready` takes a replica out of rotation if it loses the database. Still per replica: rate-limit counters, the document cache and the batch job queue (next step: Redis or SQS).
+- **Observability:** request ids on every response and JSON log line, Prometheus metrics for HTTP, database latency and errors by backend and operation, and Postgres pool use; Grafana dashboard provisioned in `deploy/cloud`.
 
 ## Human-in-the-loop
 | Case | What happens |
@@ -374,7 +388,7 @@ The target is about 1,500 invoices a month. A text invoice takes about 0.2 s, an
 | Approver acts | Approve, reject or override, with a written note. Maker-checker applies, and every action is audited |
 
 ### Learning from approvers
-The **Agent vs approver** card measures agreement as decided cases with no changed human classification override, divided by decided cases. It also shows how often review-agent recommendations were followed: `approve` counts as followed when the person approves or overrides to Authorised; every other recommendation means do not pay as billed and counts as followed when the person does not approve. The card lists recent overrides and their overruled checks, the checks most often overruled as candidates for rule tuning, and vendor drafts sent and edited. Overrides never change rules automatically; rules change only in a reviewed release.
+The **Agent vs approver** card measures agreement as decided cases with no changed human classification override, divided by decided cases. It also shows how often review-agent recommendations were followed: `approve` counts as followed when the person approves or overrides to Authorised; every other recommendation means do not pay as billed and counts as followed when the person does not approve. The card lists recent overrides and their overruled checks, the checks most often overruled as candidates for rule tuning, and vendor drafts sent and edited. Overrides never change rules automatically; rules change only in a reviewed release. Past decisions can still hold a similar invoice for a person (approver learning, set by an admin on Controls & audit).
 
 After an investigation, a company or admin approver can edit and send the vendor draft; a processor receives 403. It goes to the supplier billing address in the mock mailbox. The case records who sent it and whether it was edited, and a `draft_sent` event naming the approver is added to the hash-chained audit log, whose chain still verifies after sending. The agent itself cannot send email. In the browser check, the approver sent an edited draft to `billing@xyz-corp.example` and overrode Dispute to Authorised with a note. The card showed 0% agreement (0 of 1), recommendations followed 0/1, one draft sent and edited, and the override with its overruled checks.
 
@@ -392,7 +406,7 @@ Full report: [`EVALUATION.md`](EVALUATION.md).
 | Policy grounding and Ask AI | Real-model checks and role restrictions are described in [EVALUATION.md](EVALUATION.md) |
 | Attack it | Five presets caught with AI off; matching completion notes are auto-paid |
 | Hold-out notes written from the FAQ by a second model (4 sets of 60) | Blind sets on first contact, rules only: 66.7% and 56.7%. Now rules only: dev 96.7%, test 91.7%, blind 95.0% and 78.3%; **0** wrongly Authorised on every set. Details in [EVALUATION.md](EVALUATION.md) §19 |
-| Offline tests | 342 passing |
+| Offline tests | 383 passing |
 
 In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role. It is built fresh from the cases processed so far, one row per work order: one invoice gives one row, none gives just the header. It never processes anything itself. Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
 
@@ -427,7 +441,7 @@ code/src/backend/app/
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
-code/test/                     342 offline tests
+code/test/                     383 offline tests
 ```
 
 ## Email notifications

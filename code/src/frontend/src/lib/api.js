@@ -17,6 +17,8 @@ let localMockUsers = [
   { email: 'company@demo.dev', name: 'Jordan Vance', role: 'company', org: 'Accounts Payable', status: 'active' },
   { email: 'admin@demo.dev', name: 'Aiman Admin', role: 'admin', org: 'Finance Controls', status: 'active' },
 ];
+// Offline demo session (the mock token is never stored, so this is the signed-in mock user).
+let mockSession = null;
 let localMockAudit = [
   { id: 'AUD-1001', category: 'rbac', severity: 'info', actor: 'admin@demo.dev', action: 'RBAC policy initialised (customer, fraud analyst, risk & compliance admin)', timestamp: '2026-11-27T08:00:00Z' },
   { id: 'AUD-1002', category: 'guardrail', severity: 'warning', actor: 'guardrail-shield', action: 'Redacted 2 PII items (card number, email) before sending an alert to the LLM', timestamp: '2026-11-27T08:42:00Z' },
@@ -109,6 +111,10 @@ async function request(path, options = {}) {
       throw err;
     }
     return await res.json();
+  } catch (err) {
+    if (typeof err?.status === 'number') throw err;
+    const target = API_BASE || window.location.origin;
+    throw new Error(`Cannot reach backend API (${target}). Start the backend server or enable Offline Demo mode.`);
   } finally {
     clearTimeout(timeout);
   }
@@ -124,7 +130,10 @@ export const api = {
   // --- AUTH MODULE ---
   async login({ email, password, mockMode = false }) {
     if (mockMode) {
-      const user = { email, name: email.split('@')[0], role: email.includes('admin') ? 'admin' : 'analyst' };
+      // Offline demo: the role comes from the account, as it does on the server.
+      const known = localMockUsers.find((u) => u.email === String(email).trim().toLowerCase());
+      const user = known ? { ...known } : { email, name: String(email).split('@')[0], role: 'user', org: 'Workspace' };
+      mockSession = user;
       const token = 'mock-jwt-token-demo';
       if (token && !token.startsWith('mock-jwt')) setAuthToken(token);
       return { access_token: token, user };
@@ -139,7 +148,13 @@ export const api = {
 
   async register({ name, email, password, org = '', role = 'user', invite_code = '', mockMode = false }) {
     if (mockMode) {
-      const user = { email, name, role: 'user', org: org || 'Workspace', requested_role: role !== 'user' ? role : '' };
+      const key = String(email).trim().toLowerCase();
+      if (localMockUsers.some((u) => u.email === key)) throw new Error('Email already registered');
+      // Same rule as the server: elevated roles start as 'user' with a pending request (no invite codes offline).
+      const requested = ['company', 'admin'].includes(role) ? role : '';
+      const user = { email: key, name, role: 'user', org: org || 'Workspace', status: 'active', requested_role: requested };
+      localMockUsers = [...localMockUsers, user];
+      mockSession = user;
       const token = 'mock-jwt-token-demo';
       if (token && !token.startsWith('mock-jwt')) setAuthToken(token);
       return { access_token: token, user };
@@ -161,7 +176,7 @@ export const api = {
 
   async me({ mockMode = false } = {}) {
     if (mockMode) {
-      return getAuthToken() ? { email: 'admin@demo.dev', name: 'Demo Admin', role: 'admin' } : null;
+      return mockSession;
     }
     if (!getAuthToken()) return null;
     return request('/api/auth/me');
@@ -199,7 +214,7 @@ export const api = {
 
   async updateUserRole(email, role, { mockMode = false } = {}) {
     if (mockMode) {
-      localMockUsers = localMockUsers.map((u) => (u.email === email ? { ...u, role } : u));
+      localMockUsers = localMockUsers.map((u) => (u.email === email ? { ...u, role, requested_role: '' } : u));
       localMockAudit = [
         { id: `AUD-${Math.floor(2000 + Math.random() * 7000)}`, category: 'rbac', severity: 'warning', actor: 'admin@demo.dev', action: `Changed ${email} role -> ${role}`, timestamp: new Date().toISOString() },
         ...localMockAudit,
