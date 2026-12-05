@@ -29,7 +29,7 @@ const short = (h) => (h ? `${String(h).slice(0, 12)}...` : '');
 const show = (v) => (v === null || v === undefined || v === '' ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 export function CaseDetailPage() {
-  const { setActiveTab, activeRole, addToast } = useApp();
+  const { setActiveTab, activeRole, roleConfig, addToast } = useApp();
   const { ready } = useBackendReady();
   const { id } = useParams();
   const [c, setC] = useState(null);
@@ -108,7 +108,7 @@ export function CaseDetailPage() {
   };
 
   const back = (
-    <Button variant="secondary" size="sm" onClick={() => setActiveTab('invoice-dashboard')}><ArrowLeft /> Back</Button>
+    <Button variant="secondary" size="sm" onClick={() => setActiveTab(roleConfig.homeTab)}><ArrowLeft /> Back</Button>
   );
   if (!ready) return <div className="space-y-6"><PageHeader title="Case" actions={back} /><BackendRequired /></div>;
   if (!id) return <div className="space-y-6"><PageHeader title="Case" actions={back} /><EmptyState title="No case selected" description="Open a case from the dashboard or exception queue." /></div>;

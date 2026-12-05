@@ -17,5 +17,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/components/landing", "src/pages/LandingPage.tsx"]
+  "include": ["src/components/landing", "src/pages/LandingPage.tsx", "src/types"]
 }

@@ -19,18 +19,18 @@ export function AppProvider({ children }) {
     aiProvider: 'unknown',
     uptime: 0,
     allowDemoRoleSwitch: true,
+    features: {},
   });
   const [toasts, setToasts] = useState([]);
 
-  // RBAC Portal State
-  const [activeRole, setActiveRole] = useState(DEFAULT_ROLE);
-  const roleConfig = ROLES[activeRole] || ROLES.company;
-
-  // The URL is the source of truth for which page is open
+  // RBAC portal state. The URL is the source of truth for which page is open.
   const location = useLocation();
   const navigate = useNavigate();
-  const activeTab = tabFor(location.pathname);
-  const setActiveTab = useCallback((tab, id) => navigate(pathFor(tab, id)), [navigate]);
+  const [activeRole, setActiveRole] = useState(DEFAULT_ROLE);
+  const roleConfig = ROLES[activeRole] || ROLES.user;
+  // /dashboard shows the signed-in role's own dashboard
+  const routeTab = tabFor(location.pathname);
+  const activeTab = routeTab === 'invoice-dashboard' ? roleConfig.homeTab : routeTab;
 
   // Protected pages wait for the stored session to be checked before redirecting to /login
   const [authReady, setAuthReady] = useState(!FEATURES.AUTH);
@@ -42,7 +42,6 @@ export function AppProvider({ children }) {
   // Auth User State (null until verified via /auth/me, /auth/login, or /auth/register)
   const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authPrefillEmail, setAuthPrefillEmail] = useState('');
 
   const domainConfig = DOMAIN_PRESETS[DEFAULT_PRESET_KEY];
 
@@ -53,6 +52,17 @@ export function AppProvider({ children }) {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4000);
   }, []);
+
+  const setActiveTab = useCallback(
+    (nextTab, id) => {
+      if (FEATURES.RBAC_VIEWS && !roleConfig.allowedTabs.includes(nextTab)) {
+        addToast(`Access restricted: ${roleConfig.label} cannot open that view.`, 'warning');
+        return;
+      }
+      navigate(pathFor(nextTab, id));
+    },
+    [roleConfig, addToast, navigate]
+  );
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -68,6 +78,7 @@ export function AppProvider({ children }) {
         aiProvider: res.ai_provider,
         uptime: res.uptime_seconds,
         allowDemoRoleSwitch: res.allow_demo_role_switch !== false,
+        features: res.features || {},
       });
     } catch {
       setHealth((prev) => ({
@@ -115,45 +126,6 @@ export function AppProvider({ children }) {
       active = false;
     };
   }, []);
-
-  const openLoginForRole = useCallback((roleKey = '') => {
-    if (roleKey && ROLES[roleKey]) {
-      setAuthPrefillEmail(ROLES[roleKey].demoEmail);
-    }
-    setAuthModalOpen(true);
-  }, []);
-
-  const switchDemoRole = useCallback(
-    async (nextRole) => {
-      if (!ROLES[nextRole]) return;
-      try {
-        const res = await api.demoSwitchRole(nextRole, { mockMode });
-        const nextUser = res?.user;
-        if (!nextUser) return false;
-        setUser(nextUser);
-        setActiveRole(nextRole);
-        addToast(
-          res.offline
-            ? `Switched to ${ROLES[nextRole].portalTitle} (Offline Mock)`
-            : `Switched to ${ROLES[nextRole].portalTitle} (${nextUser.email})`,
-          'info'
-        );
-        return true;
-      } catch (e) {
-        if (e?.status === 403 || e?.status === 401) {
-          addToast(
-            `Demo role switching is disabled on this server — sign in as ${ROLES[nextRole].label} to switch portals.`,
-            'warning'
-          );
-          openLoginForRole(nextRole);
-        } else {
-          addToast(`Role switch failed: ${e?.message || 'Unknown error'}`, 'error');
-        }
-        return false;
-      }
-    },
-    [mockMode, addToast, openLoginForRole]
-  );
 
   const handleSetUser = useCallback((u) => {
     setUser(u);
@@ -210,11 +182,8 @@ export function AppProvider({ children }) {
         logout,
         authModalOpen,
         setAuthModalOpen,
-        authPrefillEmail,
-        openLoginForRole,
         activeRole,
         roleConfig,
-        switchDemoRole,
         authReady,
         enterWorkspace,
         exitToLanding,

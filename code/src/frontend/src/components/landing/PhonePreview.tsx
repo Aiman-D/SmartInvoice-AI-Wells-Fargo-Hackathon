@@ -1,22 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { CheckCircle2, AlertTriangle, FileSearch, Lock, ShieldCheck, Loader2 } from 'lucide-react';
-import { api } from '../../lib/api';
-import { invoiceApi } from '../../lib/invoiceApi';
 
-interface PhonePreviewProps {
-  activeStageIndex?: number;
-}
-
-interface LiveTelemetry {
+export interface LandingTelemetry {
   loading: boolean;
   connected: boolean;
   aiProvider: string;
   latencyMs: number | null;
   totalCases: number;
+  stpRate: number | null;
   samplesCount: number;
   confidenceThreshold: number | null;
   liveCase: any | null;
+  features?: Record<string, boolean>;
+}
+
+interface PhonePreviewProps {
+  activeStageIndex?: number;
+  telemetry: LandingTelemetry;
 }
 
 function formatMoney(val: unknown): string {
@@ -25,19 +26,9 @@ function formatMoney(val: unknown): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 }
 
-export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex }) => {
+export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex, telemetry }) => {
   const prefersReducedMotion = useReducedMotion();
   const [selectedStage, setSelectedStage] = useState<number>(activeStageIndex ?? 0);
-  const [telemetry, setTelemetry] = useState<LiveTelemetry>({
-    loading: true,
-    connected: false,
-    aiProvider: 'unknown',
-    latencyMs: null,
-    totalCases: 0,
-    samplesCount: 0,
-    confidenceThreshold: null,
-    liveCase: null,
-  });
 
   useEffect(() => {
     if (typeof activeStageIndex === 'number') {
@@ -45,59 +36,11 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex }) 
     }
   }, [activeStageIndex]);
 
-  useEffect(() => {
-    let active = true;
-    const loadTelemetry = async () => {
-      try {
-        const [health, dashboard, cases, samples, arch] = await Promise.all([
-          api.health(),
-          invoiceApi.dashboard().catch(() => null),
-          invoiceApi.cases().catch(() => []),
-          invoiceApi.samples().catch(() => []),
-          invoiceApi.opsArchitecture().catch(() => null),
-        ]);
-        if (!active) return;
-
-        const caseList = Array.isArray(cases) ? cases : [];
-        const featured =
-          caseList.find((c) => c.status === 'exception' || c.status === 'pending_approval') ||
-          caseList[0] ||
-          null;
-
-        setTelemetry({
-          loading: false,
-          connected: true,
-          aiProvider: health?.ai_provider || 'unknown',
-          latencyMs: typeof health?.latencyMs === 'number' ? health.latencyMs : null,
-          totalCases: typeof dashboard?.total === 'number' ? dashboard.total : caseList.length,
-          samplesCount: Array.isArray(samples) ? samples.length : 0,
-          confidenceThreshold:
-            typeof arch?.settings?.confidence_threshold === 'number'
-              ? arch.settings.confidence_threshold
-              : null,
-          liveCase: featured,
-        });
-      } catch {
-        if (!active) return;
-        setTelemetry((prev) => ({
-          ...prev,
-          loading: false,
-          connected: false,
-        }));
-      }
-    };
-
-    loadTelemetry();
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const c = telemetry.liveCase;
-  const checks = Array.isArray(c?.checks) ? c.checks : [];
-  const passedChecks = checks.filter((x: any) => x?.status === 'PASS').length;
-  const failedChecks = checks.filter((x: any) => x?.status !== 'PASS');
-  const traceSteps = Array.isArray(c?.trace) ? c.trace : [];
+  const checks: any[] = Array.isArray(c?.checks) ? c.checks : [];
+  const passedChecks = checks.filter((x) => x?.status === 'PASS').length;
+  const failedChecks = checks.filter((x) => x?.status !== 'PASS');
+  const traceSteps: any[] = Array.isArray(c?.trace) ? c.trace : [];
 
   const caseLabel = c
     ? c.work_order?.fields?.wo_number?.value ||
@@ -129,7 +72,7 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex }) 
     : 'Offline';
 
   const isHeld =
-    c && (c.status === 'exception' || c.status === 'pending_approval' || c.classification !== 'Authorised');
+    Boolean(c) && (c.status === 'exception' || c.status === 'pending_approval' || c.classification !== 'Authorised');
 
   const shaPrefix = c?.file_sha256?.invoice
     ? `sha256:${String(c.file_sha256.invoice).slice(0, 8)}…`
@@ -288,7 +231,7 @@ export const PhonePreview: React.FC<PhonePreviewProps> = ({ activeStageIndex }) 
               </div>
               <div>
                 <span className="block text-[10px] text-slate-400">AI</span>
-                <span className="font-mono text-xs font-semibold text-sky-700 truncate block">
+                <span className="block truncate font-mono text-xs font-semibold text-sky-700">
                   {telemetry.connected ? telemetry.aiProvider : 'offline'}
                 </span>
               </div>

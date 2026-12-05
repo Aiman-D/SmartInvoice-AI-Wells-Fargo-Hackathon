@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     ENABLE_GUARDRAILS: bool = True
 
     ALLOW_DEMO_ROLE_SWITCH: bool = True
+    APPROVER_INVITE_CODE: str = ""
+    ADMIN_INVITE_CODE: str = ""
 
     JWT_SECRET: str = "change-me-to-a-random-secret"
     JWT_EXPIRE_MINUTES: int = 720

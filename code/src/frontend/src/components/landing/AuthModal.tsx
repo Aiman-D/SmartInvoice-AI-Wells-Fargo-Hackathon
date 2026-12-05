@@ -29,23 +29,14 @@ const ROLE_ICON_TONE: Record<RoleKey, string> = {
 
 export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose, onModeChange }) => {
   const prefersReducedMotion = useReducedMotion();
-  const {
-    user,
-    roleConfig,
-    setUser,
-    switchDemoRole,
-    enterWorkspace,
-    logout,
-    health,
-    mockMode,
-    addToast,
-  } = useApp();
+  const { user, roleConfig, setUser, enterWorkspace, logout, mockMode, addToast } = useApp();
 
   const normalizeMode = (m: AuthMode): 'login' | 'register' =>
     m === 'register' ? 'register' : 'login';
 
   const [mode, setMode] = useState<'login' | 'register'>(() => normalizeMode(initialMode));
   const [selectedRole, setSelectedRole] = useState<RoleKey>('user');
+  const [inviteCode, setInviteCode] = useState('');
   const [name, setName] = useState('');
   const [org, setOrg] = useState('');
   const [email, setEmail] = useState('');
@@ -60,6 +51,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
       setMode(normalizeMode(initialMode));
       setPassword('');
       setConfirmPassword('');
+      setInviteCode('');
       setError('');
     }
   }, [open, initialMode]);
@@ -73,13 +65,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  const allowQuickSwitch = mockMode || health.allowDemoRoleSwitch;
-
   const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
     onModeChange(nextMode);
     setPassword('');
     setConfirmPassword('');
+    setInviteCode('');
     setError('');
   };
 
@@ -117,38 +108,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               name: name.trim(),
               email: cleanEmail,
               password,
-              org: org.trim() || ROLES[selectedRole]?.demoOrg || '',
+              org: org.trim(),
+              role: selectedRole,
+              invite_code: inviteCode.trim(),
               mockMode,
             });
       setUser(res.user);
       setPassword('');
       setConfirmPassword('');
-      const roleLabel = ROLES[res.user?.role as RoleKey]?.label || res.user?.role;
-      addToast(`Signed in as ${res.user.name} (${roleLabel})`, 'success');
+      setInviteCode('');
+
+      const roleKey = res.user?.role as RoleKey;
+      const roleLabel = ROLES[roleKey]?.label || res.user?.role;
+      if (mode === 'register' && res.user?.requested_role) {
+        const reqLabel = ROLES[res.user.requested_role as RoleKey]?.label || res.user.requested_role;
+        addToast(`Account created as ${roleLabel}. ${reqLabel} access requested — pending Admin approval.`, 'info');
+      } else {
+        addToast(`Signed in as ${res.user.name} (${roleLabel})`, 'success');
+      }
+
       onClose();
       enterWorkspace();
     } catch (err: any) {
       setError(err?.message || 'Authentication failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleRolePortalSignIn = async (targetRole: RoleKey) => {
-    setSelectedRole(targetRole);
-    if (!allowQuickSwitch) {
-      setError('Demo role switching is disabled on this server. Sign in with your email and password.');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      if (await switchDemoRole(targetRole)) {
-        onClose();
-        enterWorkspace();
-      } else {
-        setError('Could not open that portal. Sign in with your email and password.');
-      }
     } finally {
       setLoading(false);
     }
@@ -178,20 +160,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.97, y: 10 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="glass-light relative z-10 my-auto w-full max-w-lg rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.08]"
+            className={`glass-light relative z-10 my-auto w-full rounded-3xl border border-white/90 p-6 ring-1 ring-slate-900/[0.08] ${
+              mode === 'register' ? 'max-w-lg' : 'max-w-md'
+            }`}
           >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
-                  SmartInvoice AI · Role-Based Access
+                  SmartInvoice AI
                 </p>
                 <h2 id="landing-auth-title" className="font-editorial mt-1 text-2xl text-slate-950">
-                  {mode === 'login' ? 'Sign in to your portal' : 'Create your account'}
+                  {mode === 'login' ? 'Sign in' : 'Create an account'}
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
                   {mode === 'login'
-                    ? 'Sign in with your account credentials, or enter one of the 3 role portals.'
-                    : 'Choose your workspace role and register with your work email.'}
+                    ? 'Your workspace and dashboard are determined by your verified account.'
+                    : 'Choose your RBAC role and register with your work email.'}
                 </p>
               </div>
               <button
@@ -211,7 +195,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                     Signed in as {user.name}
                   </p>
                   <p className="truncate text-[11px] text-slate-600">
-                    {user.email} · {roleConfig.label} ({roleConfig.portalTitle})
+                    {user.email} · {roleConfig.label}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -265,86 +249,102 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
               </button>
             </div>
 
-            {/* 3 Role Portals */}
-            <div className="mt-4">
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-medium text-slate-600">
-                  {mode === 'login' ? 'Select portal role' : 'Target workspace role'}
-                </span>
-                <span className="text-[11px] text-slate-400">{selectedMeta.portalTitle}</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                {(ROLE_ORDER as RoleKey[]).map((rk) => {
-                  const cfg = ROLES[rk];
-                  const Icon = ROLE_ICONS[rk];
-                  const active = selectedRole === rk;
-                  return (
-                    <button
-                      key={rk}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => setSelectedRole(rk)}
-                      className={`flex flex-col items-start gap-1 rounded-2xl border p-2.5 text-left transition-all ${
-                        active
-                          ? 'border-sky-600/40 bg-white shadow-sm ring-1 ring-sky-600/20'
-                          : 'border-slate-900/10 bg-white/65 hover:bg-white'
-                      }`}
-                    >
-                      <div className="flex w-full items-center justify-between">
-                        <Icon className={`h-3.5 w-3.5 ${ROLE_ICON_TONE[rk]}`} />
-                        <span className="text-[10px] font-mono text-slate-400">{rk}</span>
-                      </div>
-                      <span className="text-xs font-semibold text-slate-900">{cfg.label}</span>
-                      <span className="line-clamp-2 text-[10px] leading-snug text-slate-500">
-                        {cfg.portalTitle}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="mt-2 rounded-xl border border-slate-900/[0.06] bg-white/60 px-3 py-1.5 text-[11px] text-slate-600">
-                {mode === 'register' && selectedRole !== 'user'
-                  ? `Self-registration creates an AP Processor account first for security; an Auditor / Admin can promote your account to ${selectedMeta.label}.`
-                  : selectedMeta.subtitle}
-              </p>
-            </div>
-
             <form onSubmit={handleSubmit} className="mt-4 space-y-3">
               {mode === 'register' && (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <>
+                  {/* RBAC Role Selector (Sign Up only) */}
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-name">
-                      Full name
-                    </label>
-                    <input
-                      id="auth-name"
-                      type="text"
-                      required
-                      minLength={2}
-                      maxLength={80}
-                      autoComplete="name"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      placeholder="Enter your full name"
-                      className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
-                    />
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <span className="text-xs font-medium text-slate-700">Role (RBAC)</span>
+                      <span className="text-[11px] text-slate-400">{selectedMeta.portalTitle}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(ROLE_ORDER as RoleKey[]).map((rk) => {
+                        const cfg = ROLES[rk];
+                        const Icon = ROLE_ICONS[rk];
+                        const active = selectedRole === rk;
+                        return (
+                          <button
+                            key={rk}
+                            type="button"
+                            disabled={loading}
+                            onClick={() => {
+                              setSelectedRole(rk);
+                              if (rk === 'user') setInviteCode('');
+                            }}
+                            className={`flex flex-col items-start gap-1 rounded-2xl border p-2.5 text-left transition-all ${
+                              active
+                                ? 'border-sky-600/40 bg-white shadow-sm ring-1 ring-sky-600/20'
+                                : 'border-slate-900/10 bg-white/65 hover:bg-white'
+                            }`}
+                          >
+                            <Icon className={`h-3.5 w-3.5 ${ROLE_ICON_TONE[rk]}`} />
+                            <span className="text-xs font-semibold text-slate-900">{cfg.label}</span>
+                            <span className="line-clamp-2 text-[10px] leading-snug text-slate-500">
+                              {cfg.portalTitle}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-2 rounded-xl border border-slate-900/[0.06] bg-white/60 px-3 py-1.5 text-[11px] text-slate-600">
+                      {selectedRole === 'user'
+                        ? selectedMeta.subtitle
+                        : `Starts as AP Processor until an Auditor / Admin approves ${selectedMeta.label} access (or enter an invite code below).`}
+                    </p>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-org">
-                      Department / Org
-                    </label>
-                    <input
-                      id="auth-org"
-                      type="text"
-                      maxLength={80}
-                      autoComplete="organization"
-                      value={org}
-                      onChange={(e) => setOrg(e.target.value)}
-                      placeholder={selectedMeta.demoOrg}
-                      className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
-                    />
+
+                  {selectedRole !== 'user' && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-invite">
+                        Role invite code <span className="font-normal text-slate-400">(optional — leave blank to request approval)</span>
+                      </label>
+                      <input
+                        id="auth-invite"
+                        type="password"
+                        value={inviteCode}
+                        onChange={(e) => setInviteCode(e.target.value)}
+                        placeholder={`Enter ${selectedMeta.label} invite code if provided`}
+                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-name">
+                        Full name
+                      </label>
+                      <input
+                        id="auth-name"
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={80}
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Full name"
+                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-slate-700" htmlFor="auth-org">
+                        Department <span className="font-normal text-slate-400">(optional)</span>
+                      </label>
+                      <input
+                        id="auth-org"
+                        type="text"
+                        maxLength={80}
+                        autoComplete="organization"
+                        value={org}
+                        onChange={(e) => setOrg(e.target.value)}
+                        placeholder="Accounts Payable"
+                        className="w-full rounded-xl border border-slate-900/15 bg-white/90 px-3 py-2 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/15"
+                      />
+                    </div>
                   </div>
-                </div>
+                </>
               )}
 
               <div>
@@ -432,22 +432,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
                       ? 'Signing in...'
                       : 'Creating account...'
                     : mode === 'login'
-                    ? 'Sign in with email'
-                    : 'Create AP Processor account'}
+                    ? 'Sign in'
+                    : selectedRole === 'user' || inviteCode.trim()
+                    ? `Create ${selectedMeta.label} account`
+                    : `Register & request ${selectedMeta.label}`}
                 </span>
               </button>
-
-              {mode === 'login' && allowQuickSwitch && (
-                <button
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleRolePortalSignIn(selectedRole)}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-slate-900/15 bg-white/85 px-5 py-2 text-xs font-medium text-slate-800 transition-colors hover:bg-white disabled:opacity-50"
-                >
-                  <span>Enter as {selectedMeta.label} ({selectedMeta.portalTitle})</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              )}
             </form>
           </motion.div>
         </div>
