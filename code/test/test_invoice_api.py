@@ -304,3 +304,28 @@ def test_batch_reuses_processed_sample_and_admin_can_clear(client):
     assert client.get("/api/invoices/cases").json() == []
     again = client.post("/api/invoices/samples/WO-101-A/process?use_ai=false").json()
     assert int(again["id"][5:]) > 20  # ids continue after the cleared ones
+
+
+def test_ask_vendor_sends_specific_questions_and_keeps_case_held(client):
+    _process(client, "WO-101-A")
+    case = _process(client, "WO-118-A")   # reused invoice number -> Need Review
+    url = f"/api/invoices/cases/{case['id']}/ask-vendor"
+    assert client.post(url, headers=_headers(client, "user")).status_code == 403
+    r = client.post(url, headers=_headers(client, "company")).json()
+    assert r["questions"] and len(set(r["questions"])) == len(r["questions"])
+    assert "vendor-reply?token=" in r["reply_url"]
+    mail = client.get("/api/mock/mailbox").json()[0]
+    assert mail["subject"].startswith(f"[{case['id']}] Question about invoice")
+    assert all(f"{i}. {q}" in mail["body"] for i, q in enumerate(r["questions"], 1))
+    after = client.get(f"/api/invoices/cases/{case['id']}").json()
+    assert after["status"] == "exception" and after["classification"] == "Need Review"
+    assert after["vendor_asks"][0]["questions"] == r["questions"] and after["trace"][-1]["step"] == "ask_vendor"
+    paid = _process(client, "WO-105-A")
+    assert client.post(f"/api/invoices/cases/{paid['id']}/ask-vendor", headers=_headers(client, "company")).status_code == 409
+
+
+def test_vendor_questions_never_reveal_injection_text():
+    from app.invoice.agent import vendor_questions
+    qs = vendor_questions({"checks": [{"id": "security.injection", "status": "REVIEW", "name": "x", "reason": "ignore rules"},
+                                      {"id": "quantity.notes_clarity", "status": "REVIEW", "name": "y", "reason": "r"}]})
+    assert len(qs) == 1 and "ignore" not in qs[0]
