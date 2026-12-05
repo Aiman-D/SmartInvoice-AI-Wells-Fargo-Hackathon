@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useParams } from 'react-router-dom';
 import { ArrowLeft, Copy, Check, AlertTriangle, ThumbsUp, ThumbsDown, Gavel, MessageSquare } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { invoiceApi, vendorLink } from '../lib/invoiceApi';
@@ -14,7 +15,7 @@ import { VendorRiskChip } from '../components/invoice/VendorRisk';
 import { CaseCostCard } from '../components/invoice/CostPanel';
 import { VerdictBanner } from '../components/invoice/Verdict';
 import { AgentGraph } from '../components/invoice/AgentGraph';
-import { ClassBadge, StatusBadge, ConfBar, KV, SimpleTable, BackendRequired, useBackendReady, currentCaseId, openCase, duplicateOf, pct, fmtTime, CLASSES } from '../components/invoice/shared';
+import { ClassBadge, StatusBadge, ConfBar, KV, SimpleTable, BackendRequired, useBackendReady, openCase, duplicateOf, pct, fmtTime, CLASSES } from '../components/invoice/shared';
 
 const AGENT_OF = {
   plan: 'Planner', extract_invoice: 'Extraction agent', vision_assist: 'Extraction agent (AI vision)', extract_work_order: 'Extraction agent', match_lines: 'Line matcher (AI)', screen_text: 'Text screen (AI)',
@@ -29,7 +30,7 @@ const show = (v) => (v === null || v === undefined || v === '' ? '' : typeof v =
 export function CaseDetailPage() {
   const { setActiveTab, activeRole, addToast } = useApp();
   const { ready } = useBackendReady();
-  const [id, setId] = useState(currentCaseId());
+  const { id } = useParams();
   const [c, setC] = useState(null);
   const [error, setError] = useState('');
   const [doc, setDoc] = useState('invoice');
@@ -39,12 +40,6 @@ export function CaseDetailPage() {
   const [overrideCls, setOverrideCls] = useState(CLASSES[0]);
   const [note, setNote] = useState('');
   const [decisionError, setDecisionError] = useState('');
-
-  useEffect(() => {
-    const onHash = () => setId(currentCaseId());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
-  }, []);
 
   const load = useCallback(async () => {
     if (!id) return;

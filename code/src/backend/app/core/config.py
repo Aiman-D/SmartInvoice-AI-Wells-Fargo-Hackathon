@@ -43,6 +43,8 @@ class Settings(BaseSettings):
 
     JWT_SECRET: str = "change-me-to-a-random-secret"
     JWT_EXPIRE_MINUTES: int = 720
+    # BetterAuth credential service (code/src/auth). Empty = passwords are checked in this app (used by tests).
+    AUTH_SERVICE_URL: str = ""
 
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000"
     RATE_LIMIT_ENABLED: bool = True

@@ -274,6 +274,24 @@ Open **http://localhost:8000**, then **Process invoice**, pick a sample (for exa
 
 The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tesseract installed, the scanned samples go to Need Review with "OCR engine unavailable", so use Docker to reproduce the results.
 
+### Pages
+| URL | Page |
+|---|---|
+| `/` | Homepage |
+| `/login`, `/signup` | Homepage with the sign-in window open |
+| `/dashboard` | Invoice dashboard |
+| `/process` | Process invoice |
+| `/cases/:id` | Case detail |
+| `/exceptions` | Exception queue |
+| `/attack` | Attack it |
+| `/integrations` | Integrations |
+| `/scale` | Scale & reliability |
+| `/automation` | Automation dial |
+| `/controls` | Controls & audit |
+| `/evaluation` | Evaluation |
+
+Workspace pages need a sign-in, and each role only sees its own pages. Sign-up and sign-in go through BetterAuth (`code/src/auth`, Node 22.13+), which listens on `127.0.0.1:3001` and is reached only by the API.
+
 ## Tech stack
 | Layer | Technology | Used for |
 |---|---|---|
@@ -287,6 +305,7 @@ The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tessera
 | Vision AI (optional) | Groq `qwen/qwen3.8-27b` (open-weight vision) → Gemini | Re-reading unclear scans, cross-checked before use |
 | Reports | openpyxl | `outcome.xlsx` |
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
+| Sign-up and sign-in | BetterAuth (Node, internal only) | Stores and checks passwords; FastAPI issues the role token |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
 | Testing | pytest (offline, LLM mocked), fpdf2 | 342 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |

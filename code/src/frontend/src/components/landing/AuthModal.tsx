@@ -7,6 +7,7 @@ import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
 import type { AuthMode } from './Navbar';
 
 interface AuthModalProps {
+  onModeChange: (mode: 'login' | 'register') => void;
   open: boolean;
   initialMode: AuthMode;
   onClose: () => void;
@@ -26,7 +27,7 @@ const ROLE_ICON_TONE: Record<RoleKey, string> = {
   admin: 'text-rose-700',
 };
 
-export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose, onModeChange }) => {
   const prefersReducedMotion = useReducedMotion();
   const {
     user,
@@ -76,6 +77,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ open, initialMode, onClose
 
   const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
+    onModeChange(nextMode);
     setPassword('');
     setConfirmPassword('');
     setError('');

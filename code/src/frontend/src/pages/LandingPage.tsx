@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Shield } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { WaterRippleCanvas } from '../components/landing/WaterRippleCanvas';
 import { Navbar, type AuthMode, type NavSection } from '../components/landing/Navbar';
@@ -17,8 +18,10 @@ const SECTION_ORDER: Record<NavSection, number> = {
 export const LandingPage: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
   const { user, enterWorkspace } = useApp();
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const authModalOpen = pathname === '/login' || pathname === '/signup';
+  const authMode: AuthMode = pathname === '/signup' ? 'register' : 'login';
   const [highlightedStage, setHighlightedStage] = useState<number | undefined>(undefined);
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
   const [flipState, setFlipState] = useState<{
@@ -28,8 +31,7 @@ export const LandingPage: React.FC = () => {
   } | null>(null);
 
   const openAuth = (mode: AuthMode) => {
-    setAuthMode(mode);
-    setAuthModalOpen(true);
+    navigate(mode === 'register' ? '/signup' : '/login');
   };
 
   const handleNavigateSection = (section: NavSection) => {
@@ -180,7 +182,8 @@ export const LandingPage: React.FC = () => {
       <AuthModal
         open={authModalOpen}
         initialMode={authMode}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={() => navigate('/')}
+        onModeChange={(mode) => navigate(mode === 'register' ? '/signup' : '/login', { replace: true })}
       />
     </div>
   );
