@@ -135,6 +135,15 @@ def history(kind: Optional[str] = None, limit: int = 50) -> dict:
     return {"runs": runs, "summary": summary}
 
 
+def last_runs() -> dict:
+    """The most recently finished job overall and per kind, from the saved history (survives restarts)."""
+    from app.invoice import repository as repo
+    runs = repo.list_job_runs(None, 100)
+    pub = lambda r: {k: v for k, v in r.items() if k != "actor"} if r else None  # noqa: E731
+    by_kind = {kind: pub(next((r for r in runs if r["kind"] == kind), None)) for kind in ("samples", "bench")}
+    return {"last": pub(runs[0]) if runs else None, "by_kind": by_kind}
+
+
 def reset() -> None:
     """Forget finished jobs (tests)."""
     with _lock:
@@ -249,8 +258,9 @@ def _run_samples(job: dict) -> dict:
                 job["throughput_per_min"] = round(job["done"] / el * 60, 1)
 
     t0 = time.perf_counter()
-    # Case ids are allocated as MAX+1 in the repository, so concurrent samples can collide; default to 1 worker.
-    workers = max(1, min(int(params.get("workers") or 1), settings.INVOICE_WORKERS))
+    # Samples spend most of their time waiting on OCR and model calls, so they run in parallel. Case ids are
+    # reserved atomically (repository.next_case_id) and every id allocation runs inside the locked DB session.
+    workers = max(1, min(int(params.get("workers") or settings.INVOICE_WORKERS), settings.INVOICE_WORKERS))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(one, pairs))
     rows.sort(key=lambda r: r["wo"])
