@@ -17,6 +17,7 @@ export function AppProvider({ children }) {
     aiProvider: 'unknown',
     uptime: 0,
     allowDemoRoleSwitch: true,
+    features: {},
   });
   const [toasts, setToasts] = useState([]);
 
@@ -27,7 +28,9 @@ export function AppProvider({ children }) {
   const [activeTab, setActiveTab] = useState(
     FEATURES.RBAC_VIEWS ? ROLES[DEFAULT_ROLE].homeTab : 'invoice-dashboard'
   );
-  const [showLanding, setShowLanding] = useState(true);
+  const [showLanding, setShowLanding] = useState(
+    () => !(getAuthToken() && sessionStorage.getItem('smartinvoice_in_workspace') === '1')
+  );
 
   // Auth User State (null until verified via /auth/me, /auth/login, or /auth/register)
   const [user, setUser] = useState(null);
@@ -58,6 +61,7 @@ export function AppProvider({ children }) {
         aiProvider: res.ai_provider,
         uptime: res.uptime_seconds,
         allowDemoRoleSwitch: res.allow_demo_role_switch !== false,
+        features: res.features || {},
       });
     } catch {
       setHealth((prev) => ({
@@ -97,7 +101,11 @@ export function AppProvider({ children }) {
         }
       } catch {
         setAuthToken('');
-        if (active) setUser(null);
+        sessionStorage.removeItem('smartinvoice_in_workspace');
+        if (active) {
+          setUser(null);
+          setShowLanding(true);
+        }
       }
     };
 
@@ -116,11 +124,15 @@ export function AppProvider({ children }) {
 
   const switchDemoRole = useCallback(
     async (nextRole) => {
-      if (!ROLES[nextRole]) return;
+      if (!ROLES[nextRole]) return false;
       try {
         const res = await api.demoSwitchRole(nextRole, { mockMode });
+        if (res?.offline && !FEATURES.OFFLINE_DEMO) {
+          addToast('Backend API is offline — start the server to sign in.', 'error');
+          return false;
+        }
         const nextUser = res?.user;
-        if (!nextUser) return;
+        if (!nextUser) return false;
         setUser(nextUser);
         setActiveRole(nextRole);
         if (FEATURES.RBAC_VIEWS) {
@@ -132,6 +144,7 @@ export function AppProvider({ children }) {
             : `Switched to ${ROLES[nextRole].portalTitle} (${nextUser.email})`,
           'info'
         );
+        return true;
       } catch (e) {
         if (e?.status === 403 || e?.status === 401) {
           addToast(
@@ -142,6 +155,7 @@ export function AppProvider({ children }) {
         } else {
           addToast(`Role switch failed: ${e?.message || 'Unknown error'}`, 'error');
         }
+        return false;
       }
     },
     [mockMode, addToast, openLoginForRole]
@@ -159,16 +173,19 @@ export function AppProvider({ children }) {
 
   const logout = useCallback(() => {
     setAuthToken('');
+    sessionStorage.removeItem('smartinvoice_in_workspace');
     setUser(null);
     setShowLanding(true);
     addToast('Signed out', 'info');
   }, [addToast]);
 
   const enterWorkspace = useCallback(() => {
+    sessionStorage.setItem('smartinvoice_in_workspace', '1');
     setShowLanding(false);
   }, []);
 
   const exitToLanding = useCallback(() => {
+    sessionStorage.removeItem('smartinvoice_in_workspace');
     setShowLanding(true);
   }, []);
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ShieldCheck, User, Building2, Shield } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
+import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -19,7 +20,7 @@ export function AuthModal({ forceOpen = false }) {
   } = useApp();
   const [mode, setMode] = useState('login');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('company@demo.dev');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -88,21 +89,25 @@ export function AuthModal({ forceOpen = false }) {
       maxWidth="max-w-md"
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2">
-          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('user')}>
-            <User className="h-3.5 w-3.5 text-info" /> User
-          </Button>
-          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('company')}>
-            <Building2 className="h-3.5 w-3.5 text-accent" /> Company
-          </Button>
-          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('admin')}>
-            <Shield className="h-3.5 w-3.5 text-danger" /> Admin
-          </Button>
-        </div>
+        {allowQuickSwitch && (
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              {ROLE_ORDER.map((rk) => {
+                const Icon = rk === 'user' ? User : rk === 'company' ? Building2 : Shield;
+                const tone = rk === 'user' ? 'text-info' : rk === 'company' ? 'text-accent' : 'text-danger';
+                return (
+                  <Button key={rk} type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole(rk)}>
+                    <Icon className={`h-3.5 w-3.5 ${tone}`} /> {ROLES[rk].label}
+                  </Button>
+                );
+              })}
+            </div>
 
-        <div className="relative text-center text-2xs text-ink-3">
-          <span className="bg-surface px-2">sign in with email & password</span>
-        </div>
+            <div className="relative text-center text-2xs text-ink-3">
+              <span className="bg-surface px-2">sign in with email & password</span>
+            </div>
+          </>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3">
           {mode === 'register' && (
@@ -112,7 +117,7 @@ export function AuthModal({ forceOpen = false }) {
                 <input
                   required
                   className={inputClass}
-                  placeholder="Alex Rivera"
+                  placeholder="Enter your full name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -127,6 +132,7 @@ export function AuthModal({ forceOpen = false }) {
             <input
               type="email"
               required
+              placeholder="name@company.com"
               className={inputClass}
               value={email}
               onChange={(e) => setEmail(e.target.value)}

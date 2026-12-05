@@ -26,12 +26,19 @@ export function InvoiceDashboardPage() {
   const { ready } = useBackendReady();
   const [dash, setDash] = useState(null);
   const [cases, setCases] = useState([]);
+  const [caseFilter, setCaseFilter] = useState(() =>
+    activeRole === 'company' ? 'pending' : activeRole === 'user' ? 'mine' : 'all'
+  );
   const [auditVerify, setAuditVerify] = useState(null);
   const [users, setUsers] = useState([]);
   const [updatingEmail, setUpdatingEmail] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    setCaseFilter(activeRole === 'company' ? 'pending' : activeRole === 'user' ? 'mine' : 'all');
+  }, [activeRole]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -109,6 +116,20 @@ export function InvoiceDashboardPage() {
     ? cases.filter((c) => (c.prepared_by || '').toLowerCase() === user.email.toLowerCase())
     : [];
 
+  const activeRows =
+    caseFilter === 'pending'
+      ? pendingCases
+      : caseFilter === 'mine'
+      ? mySubmissions
+      : cases;
+
+  const caseTabs = [
+    ...(activeRole === 'company' ? [{ id: 'pending', label: `Needs review (${pendingCases.length})` }] : []),
+    ...(activeRole === 'user' ? [{ id: 'mine', label: `My submissions (${mySubmissions.length})` }] : []),
+    { id: 'all', label: `All cases (${cases.length})` },
+    ...(activeRole !== 'company' ? [{ id: 'pending', label: `Needs review (${pendingCases.length})` }] : []),
+  ];
+
   const caseColumns = [
     { key: 'id', label: 'Case', render: (r) => <span className="whitespace-nowrap font-medium">{r.id}</span> },
     { key: 'wo', label: 'Work order', render: (r) => <span className="whitespace-nowrap">{r.work_order?.fields?.wo_number?.value ?? ''}</span> },
@@ -116,6 +137,7 @@ export function InvoiceDashboardPage() {
     { key: 'confidence', label: 'Confidence', render: (r) => <ConfBar value={r.confidence} /> },
     { key: 'why', label: 'Reason', render: (r) => <ReasonCell c={r} /> },
     { key: 'status', label: 'Status', render: (r) => <StatusBadge value={r.status} /> },
+    { key: 'updated', label: 'Updated', render: (r) => <span className="whitespace-nowrap text-xs text-ink-3">{fmtTime(r.updated_at)}</span> },
   ];
 
   return (
@@ -199,47 +221,56 @@ export function InvoiceDashboardPage() {
             </div>
           )}
 
-          {/* Approver primary queue */}
-          {activeRole === 'company' && (
-            <Card
-              title="Awaiting approver review"
-              subtitle="Held and exception cases ordered by lowest confidence first"
-              action={
-                <Button size="xs" variant="secondary" onClick={() => setActiveTab('invoice-exceptions')}>
-                  View full queue
-                </Button>
+          {/* Unified single Cases card (no redundant duplicate tables) */}
+          <Card
+            title={
+              caseFilter === 'pending'
+                ? 'Awaiting review'
+                : caseFilter === 'mine'
+                ? 'My submitted cases'
+                : 'Recent cases'
+            }
+            subtitle={
+              caseFilter === 'pending'
+                ? 'Held and exception cases ordered by lowest confidence first'
+                : caseFilter === 'mine'
+                ? `Cases submitted by ${user?.email || 'you'}`
+                : 'Latest processed invoices across the workspace'
+            }
+            action={
+              <div className="inline-flex rounded-md border border-line bg-subtle p-0.5 text-xs">
+                {caseTabs.map((t) => {
+                  const active = caseFilter === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setCaseFilter(t.id)}
+                      className={`rounded px-2.5 py-1 font-medium transition-colors ${
+                        active ? 'bg-surface text-ink shadow-card' : 'text-ink-3 hover:text-ink'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            }
+            bodyClassName="p-0"
+          >
+            <SimpleTable
+              rows={activeRows.slice(0, 10)}
+              onRowClick={(r) => openCase(setActiveTab, r.id)}
+              empty={
+                caseFilter === 'pending'
+                  ? 'No cases waiting for review right now.'
+                  : caseFilter === 'mine'
+                  ? 'You have not submitted any cases yet — click Process invoice to start.'
+                  : 'No cases yet. Process an invoice to get started.'
               }
-              bodyClassName="p-0"
-            >
-              <SimpleTable
-                rows={pendingCases.slice(0, 6)}
-                onRowClick={(r) => openCase(setActiveTab, r.id)}
-                empty="No cases waiting for approval right now."
-                columns={caseColumns}
-              />
-            </Card>
-          )}
-
-          {/* Processor my submissions */}
-          {activeRole === 'user' && (
-            <Card
-              title="My submitted cases"
-              subtitle={mySubmissions.length ? `Uploaded by ${user?.email}` : 'Upload an invoice or run a sample on Process invoice'}
-              action={
-                <Button size="xs" onClick={() => setActiveTab('invoice-process')}>
-                  <FilePlus2 /> New submission
-                </Button>
-              }
-              bodyClassName="p-0"
-            >
-              <SimpleTable
-                rows={mySubmissions.slice(0, 8)}
-                onRowClick={(r) => openCase(setActiveTab, r.id)}
-                empty="You haven't submitted any cases in this session yet."
-                columns={caseColumns}
-              />
-            </Card>
-          )}
+              columns={caseColumns}
+            />
+          </Card>
 
           {/* Classification breakdown (all roles) */}
           <Card title="Classification breakdown">
@@ -302,22 +333,6 @@ export function InvoiceDashboardPage() {
             <ApproverLearning learning={dash.learning} onOpenCase={(id) => openCase(setActiveTab, id)} />
           )}
           <VendorRiskCard refreshKey={refreshKey} />
-
-          <Card title="Recent cases" bodyClassName="p-0">
-            <SimpleTable
-              rows={cases.slice(0, 10)}
-              onRowClick={(r) => openCase(setActiveTab, r.id)}
-              empty="No cases yet. Process an invoice to get started."
-              columns={[
-                { key: 'id', label: 'Case', render: (r) => <span className="whitespace-nowrap font-medium">{r.id}</span> },
-                { key: 'wo', label: 'Work order', render: (r) => <span className="whitespace-nowrap">{r.work_order?.fields?.wo_number?.value ?? ''}</span> },
-                { key: 'classification', label: 'Result', render: (r) => <ClassBadge value={r.classification} /> },
-                { key: 'why', label: 'Reason', render: (r) => <ReasonCell c={r} /> },
-                { key: 'status', label: 'Status', render: (r) => <StatusBadge value={r.status} /> },
-                { key: 'updated', label: 'Updated', render: (r) => <span className="whitespace-nowrap text-xs text-ink-3">{fmtTime(r.updated_at)}</span> },
-              ]}
-            />
-          </Card>
         </>
       )}
     </div>
