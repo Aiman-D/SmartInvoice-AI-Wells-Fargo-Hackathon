@@ -38,6 +38,12 @@ def q(text):
     ("Remplacement de trois (3) serrures double-garde termine.", None, 3),
     ("Routine servicing on four deposit boxes, lockers 210 through 213 inclusive.", 4, None),
     ("Maintained a single safe deposit box and replaced one dual-custody lock.", 1, 1),
+    ("REF:WO-77|SDB_DONE:3|DCL_DONE:2|STATUS:OK", 3, 2),
+    ("GRID\nSDB-M | Safe Deposit Box Maint | 07\nDCL-R | Dual-Custody Lock Repl | 02\nSIGN:T1", 7, 2),
+    ("AM:SDB=03,DCL=01|PM:SDB=02,DCL=01|TOTAL_SDB:05|TOTAL_DCL:02", 5, 2),
+    ("Day 1 did 3 SD boxes and 1 lock. Day 2 did 2 more SD boxes and 1 lock. Total 5 SD boxes and 2 locks.", 5, 2),
+    ("all 4 sd & 2 dual locks done, cust signed at 3pm", 4, 2),
+    ("serviced sd boxes #10, #11, #12 and swapped dual locks on doors #3 and #4, all good", 3, 2),
 ])
 def test_shorthand_counts(text, sd, lk):
     got_sd, got_lk, sd_action, lk_action, flags = q(text)
@@ -94,6 +100,7 @@ def test_explanation_in_brackets_is_not_a_count():
     "Completed 3 SD boxes per WO-1234 (folder label had a different number, please verify).",
     "Serviced 2 SD boxes. Left 4 lock kits for the night contractor - assume he installed them.",
     "4 cajas o cerraduras revisadas, tal vez 2 mas en el otro pasillo.",
+    "Day 1: 4 SD boxes. Day 2: 3 SD boxes. Total 9 SD boxes serviced.",
 ])
 def test_unclear_notes_are_ambiguous(text):
     assert q(text)[4]["ambiguous"]

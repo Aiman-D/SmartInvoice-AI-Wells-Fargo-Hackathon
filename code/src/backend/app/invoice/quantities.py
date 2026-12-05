@@ -33,7 +33,7 @@ _CLAIM = re.compile(
 _VERBS = [
     ("replaced", re.compile(r"\b(?:replac\w*|repl\b|install\w*|swapp?\w*|changed\s+out)", re.I)),
     ("inspected", re.compile(r"\b(?:inspect\w*|check(?:ed)?|examin\w*)", re.I)),
-    ("maintained", re.compile(r"\b(?:maint\w*|servic\w*|cleaned|lubricat\w*|oiled|PM\b)", re.I)),
+    ("maintained", re.compile(r"\b(?:maint\w*|servic\w*|cleaned|lubricat\w*|oiled|(?<!\d)(?<!\d\s)PM\b(?!\s*:))", re.I)),  # not "3 pm" or "PM:" (afternoon)
     # generic "it got done": counts as the service the work order asks for (box maintained, lock replaced)
     ("done", re.compile(r"\b(?:done|finished|complet\w*|perform\w*|wrapped\s+up|ok\b)", re.I)),
 ]
@@ -41,13 +41,14 @@ _VERBS = [
 _DEFAULT_ACTION = {"sd_box": "maintained", "lock": "replaced"}
 _HEDGE = re.compile(
     r"\b(?:may|might|maybe|possibly|perhaps|probably|unclear|unsure|not sure|unknown|"
-    r"addendum states|could have|approx\w*|around|roughly|i think|i believe|several|"
+    r"addendum states|could have|approx\w*|around(?!\s+\d{1,2}(?::\d\d)?\s*(?:am|pm)\b)|roughly|i think|i believe|several|"
     r"lost track|forgot|or so|most of|check (?:w/|with)|"
     r"see attach\w*|per attach\w*|refer to (?:the )?(?:log|logbook|attachment)|assum\w*|presumably|"
     r"please\s+(?:verify|confirm|check)|tal\s+vez|quiz[aá]s|peut[-\s][eê]tre|talvez|"
     r"different\s+(?:number|wo|work\s+order))\b|"
     r"\b\d+\s+or\s+\d+\b|\b(?:[1-9]\d?)\s*%|\?", re.I)
 _BARE_COUNT = re.compile(r"\s*\d+\s+(?:boxes|box|locks?)(?:\s+total)?\s*$", re.I)
+_TOTAL = re.compile(r"\b(?:total|totals|cumulative|grand|overall|in\s+all|final(?:\s+verified)?\s+counts?)\b", re.I)
 _REMAINING = re.compile(r"\b(?:remaining|rest\s+of(?:\s+the)?|other)\s*$", re.I)
 _BILLED = re.compile(r"\b(?:billed|invoiced|charged)\s*$", re.I)
 _ADDON = re.compile(r"\b(?:extra|additional|adjacent|more)\b", re.I)
@@ -90,11 +91,15 @@ _TYPOS = {"untis": "units", "unts": "units", "lcks": "locks", "lck": "lock", "rp
           "servcied": "serviced", "serivced": "serviced", "boxs": "boxes", "bxes": "boxes", "lokcs": "locks",
           "saf": "safe", "lok": "lock", "loks": "locks", "custdy": "custody", "replacment": "replacement",
           "replacments": "replacements", "maintnance": "maintenance", "competed": "completed",
-          "checkd": "checked", "orderd": "ordered"}
+          "checkd": "checked", "orderd": "ordered", "saef": "safe", "depsoit": "deposit", "replced": "replaced",
+          "maintnence": "maintenance", "maintenence": "maintenance", "custody": "custody"}
 # "cuatro (4)": a foreign number word with the digit in brackets
 _FOREIGN = {"uno", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce",
             "un", "une", "deux", "trois", "quatre", "cinq", "sept", "huit", "neuf", "dix", "onze", "douze",
-            "um", "uma", "dois", "duas", "quatro", "seis", "sete", "oito", "nove", "dez"}
+            "um", "uma", "dois", "duas", "quatro", "seis", "sete", "oito", "nove", "dez",
+            "ek", "teen", "chaar", "char", "paanch", "panch", "cheh", "chhe", "saat", "aath", "nau", "das"}
+_BOX_KEY = r"(?:sdb|sd_?box(?:es)?|sd|deposit_?box(?:es)?)"
+_LOCK_KEY = r"(?:dcl|dc_?lock|dual_?lock|lock|lk)"
 # foreign nouns for the two assets (Spanish, French, Portuguese)
 _FOREIGN_NOUNS = [(r"\bcajas?\s+de\s+seguridad\b|\bcofres?[-\s]forts?\b|\bcofres?\b|\bcaixas?\s+de\s+seguran[cç]a\b", "boxes"),
                   (r"\bcerraduras?\b|\bserrures?\b|\bfechaduras?\b", "locks")]
@@ -118,10 +123,23 @@ def _word_and_digit(m: re.Match) -> str:
     return str(digit) if word in _FOREIGN else m.group(0)
 
 
+def _key_values(t: str) -> str:
+    """Form and table lines: 'SDB_DONE:4', 'TOTAL_DCL:04', 'sd_box=6', 'SDB-M | Safe Deposit Box Maint | 08'."""
+    def kv(m: re.Match) -> str:
+        noun = "locks" if re.match(_LOCK_KEY, m["key"], re.I) else "boxes"
+        return f" {'total ' if m['tot'] else ''}{int(m['n'])} {noun} "
+    t = re.sub(rf"(?<![a-z])(?P<tot>(?:total|sum|final)_)?(?P<key>{_BOX_KEY}|{_LOCK_KEY})(?:[_-][a-z]+)*\s*[:=]\s*0*(?P<n>\d+)\b",
+               kv, t, flags=re.I)
+    t = re.sub(rf"(?<![a-z])(?P<tot>)(?P<key>{_BOX_KEY}|{_LOCK_KEY})(?:[_-][a-z]+)*\s*\|[^|\n]*\|\s*(?:[a-z]+\s*\()?0*(?P<n>\d+)\)?",
+               kv, t, flags=re.I)
+    return t.replace("_", " ")
+
+
 def normalise_notes(text: str) -> str:
     t = re.sub(r"[\u2013\u2014]", "-", text or "")
     t = re.sub(r"[A-Za-z]+", lambda m: _TYPOS.get(m.group(0).lower(), m.group(0)), t)
     t = re.sub(r"\bnot\s+(?:a\s+single|one|a)\s+(?=(?:safe|deposit|sd|box|boxes|dual|lock|locks)\b)", "no ", t, flags=re.I)
+    t = _key_values(t)
     for rx, word in _FOREIGN_NOUNS:
         t = re.sub(rx, word, t, flags=re.I)
     t = re.sub(r"\bDC[-\s]?LK\b|\bLK\b", "lock", t)
@@ -139,6 +157,9 @@ def normalise_notes(text: str) -> str:
     t = re.sub(r"\b(sdb?|boxes|box|locks?)[-\w]*\s*:\s*(\d+)\s*/\s*(\d+)",
                lambda m: f"{m[2]}{'' if m[2] == m[3] else ' of ' + m[3]} {'locks' if m[1].lower().startswith('lock') else 'boxes'}",
                t, flags=re.I)
+    t = re.sub(r"\b(\d+)\s+sd\b(?!\s*(?:box|deposit))", r"\1 boxes", t, flags=re.I)
+    t = re.sub(r"\blocks?\s+on\s+(?:the\s+)?(?:doors?|lockers?|cabinets?)\s+(#?\d+(?:\s*(?:,\s*and|,|&|and)\s*#?\d+)+)",
+               lambda m: f"{len(re.findall(chr(92) + 'd+', m[1]))} locks", t, flags=re.I)
     # "box maint x6", "SD BOX MAINT 3X", "lock repl x2" -> "6 boxes maint"
     t = re.sub(r"\b(box(?:es)?|locks?)\s+([a-z]+)\s*(?:[x\u00d7]\s*(\d+)|(\d+)\s*[x\u00d7])(?![a-z\d])",
                lambda m: f"{m[3] or m[4]} {'boxes' if m[1].lower().startswith('box') else 'locks'} {m[2]}", t, flags=re.I)
@@ -151,6 +172,7 @@ def normalise_notes(text: str) -> str:
     t = re.sub(rf"\b(?:boxes|units|box)\s+(?:#\s*)?((?:{rng})(?:\s*(?:,|and|&)\s*(?:{rng}))*)(?:\s+inclusive)?",
                lambda m: f"{_count_ids(m.group(1))} boxes", t, flags=re.I)
     t = _enumerated(t)
+    t = re.sub(r"\s*\n\s*", ". ", t)  # one line of a form or table is one statement
     # "all five boxes" -> "five boxes" (the count is stated; 'all' alone stays a count from the work order)
     t = re.sub(r"\ball\s+(?=(?:" + "|".join(w for w in WORD_NUMBERS if " " not in w) + r"|\d+)\b)", "", t, flags=re.I)
     return t
@@ -282,11 +304,13 @@ def parse_quantities(text: str) -> dict:
         if _PARTIAL.search(sentence):
             flags["partial"] = True
         carried: str | None = None
+        in_total = False
         # "(2 boxes occupied)" explains a shortfall and is not a count; "(3 boxes serviced)" is a count.
         claim_text = re.sub(r"\(([^)]*)\)", lambda m: m.group(1) if _verb_in(m.group(1), after=0)
                             or _BARE_COUNT.match(m.group(1)) else " ", sentence)
         for clause in re.split(r"\s+(?:and|but|plus|also)\s+|,\s+|\s+&\s+", claim_text, flags=re.I):
             own = _verb_in(clause, before=len(clause))
+            in_total = in_total or bool(_TOTAL.search(clause))
             if own:
                 carried = own
             for m in _CLAIM.finditer(clause):
@@ -325,12 +349,21 @@ def parse_quantities(text: str) -> dict:
                 digits = m["num"].isdigit()
                 claims[noun].append({
                     "qty": qty, "action": action, "hedged": hedged, "evidence": sentence, "addon": addon,
+                    "total": in_total and bool(_TOTAL.search(clause[:m.start()]) or not _TOTAL.search(clause)),
                     "confidence": 0.5 if qty is None else (0.92 if digits else 0.85),
                 })
 
     result: dict = {"flags": flags, "notes": notes}
     for noun, items in claims.items():
         firm = [c for c in items if not c["hedged"] and (c["qty"] or 0) > 0]
+        totals = [c for c in firm if c["total"]]
+        if totals:
+            # a stated total wins over the day-by-day parts, but only if the parts add up to it
+            parts = [c["qty"] for c in firm if not c["total"]]
+            if parts and sum(parts) != totals[0]["qty"] and totals[0]["qty"] not in parts:
+                flags["ambiguous"] = True
+                notes.append(f"{noun.replace('_', ' ')} parts ({'+'.join(map(str, parts))}) do not add up to the total")
+            firm = [totals[0]] + [c for c in totals[1:] if c["qty"] != totals[0]["qty"]]
         if any(not c["addon"] for c in firm):
             firm = [c for c in firm if not c["addon"]]  # add-ons explain extra billing; the main count decides
         hedged_pos = [c for c in items if c["hedged"] and (c["qty"] or 0) > 0]
