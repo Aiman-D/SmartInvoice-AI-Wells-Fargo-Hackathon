@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { useApp } from '../context/AppContext';
 import { invoiceApi } from '../lib/invoiceApi';
+import { Button } from '../components/ui/Button';
 import { Card, StatCard, PageHeader } from '../components/ui/Card';
 import { ErrorBanner } from '../components/ui/States';
 import { BackendRequired, useBackendReady, pct } from '../components/invoice/shared';
@@ -35,10 +37,32 @@ function CurveChart({ curve, threshold }) {
 
 export function AutomationDialPage() {
   const { ready } = useBackendReady();
+  const { activeRole, addToast } = useApp();
   const [threshold, setThreshold] = useState(0.85);
   const [limit, setLimit] = useState(1000);
+  const [live, setLive] = useState(null); // the policy the agent uses now
+  const [saving, setSaving] = useState(false);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!ready) return;
+    invoiceApi.policy().then((p) => { setLive(p); setThreshold(p.threshold); setLimit(p.auto_limit); }).catch(() => {});
+  }, [ready]);
+
+  const changed = live && (Math.abs(live.threshold - threshold) > 0.001 || live.auto_limit !== limit);
+  const apply = async () => {
+    setSaving(true);
+    try {
+      const p = await invoiceApi.setPolicy(threshold, limit);
+      setLive(p);
+      addToast(`Auto-pay policy saved: ${Math.round(p.threshold * 100)}% and $${p.auto_limit.toLocaleString()}. Applies to new invoices.`, 'success');
+    } catch (e) {
+      addToast(e.status === 403 ? 'Only an admin can change the auto-pay policy.' : e.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (!ready) return undefined;
@@ -58,11 +82,11 @@ export function AutomationDialPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader meta="Operations" title="Automation dial" description="Choose how confident the agent must be before it pays on its own. Wrongly auto-paid should stay at zero." />
+      <PageHeader meta="Operations" title="Automation dial" description="Try a confidence threshold and amount limit, see what would have been paid on its own, then apply it. Wrongly auto-paid should stay at zero." />
       {!ready ? <BackendRequired /> : (
         <>
           {error && <ErrorBanner message={error} />}
-          <Card title="Policy">
+          <Card title="Policy" subtitle={live ? `Live now: ${Math.round(live.threshold * 100)}% confidence, up to $${live.auto_limit.toLocaleString()}. Changes apply to invoices processed after you save.` : undefined}>
             <div className="flex flex-wrap items-center gap-6">
               <label className="flex flex-1 min-w-[16rem] items-center gap-3 text-xs text-ink-3">
                 Confidence threshold
@@ -71,8 +95,13 @@ export function AutomationDialPage() {
               </label>
               <label className="flex items-center gap-2 text-xs text-ink-3">
                 Auto-pay limit ($)
-                <input type="number" min="0" step="100" value={limit} onChange={(e) => setLimit(Math.max(0, Number(e.target.value) || 0))} className="h-8 w-28 rounded-md border border-line-strong bg-surface px-2 text-sm text-ink" />
+                <input type="number" min="0" max="5000" step="100" value={limit} onChange={(e) => setLimit(Math.min(5000, Math.max(0, Number(e.target.value) || 0)))} className="h-8 w-28 rounded-md border border-line-strong bg-surface px-2 text-sm text-ink" />
               </label>
+              {activeRole === 'admin' ? (
+                <Button size="sm" onClick={apply} loading={saving} disabled={!changed}>Apply policy</Button>
+              ) : (
+                <span className="text-xs text-ink-3">Only an admin can apply a new policy.</span>
+              )}
             </div>
           </Card>
           {data ? (

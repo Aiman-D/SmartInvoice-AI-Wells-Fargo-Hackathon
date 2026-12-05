@@ -99,6 +99,8 @@ export const invoiceApi = {
   jobs: () => call('/ops/jobs'),
   opsMetrics: () => call('/ops/metrics'),
   opsArchitecture: () => call('/ops/architecture'),
+  policy: () => call('/ops/policy'),
+  setPolicy: (threshold, autoLimit) => call('/ops/policy', { method: 'PUT', body: { threshold, auto_limit: autoLimit } }),
   insights: (threshold, autoLimit) =>
     call(`/ops/insights?threshold=${encodeURIComponent(threshold)}&auto_limit=${encodeURIComponent(autoLimit)}`),
   audit: (caseId, limit = 100) =>
