@@ -870,7 +870,10 @@ async def run_batch(use_ai: bool = False, actor: str = "batch", wos: Optional[li
         if not (s["has_invoice"] and s["has_work_order"]) or (wos and s["wo"] not in wos):
             continue
         inv_name, inv_b, wo_name, wo_b = sample_pair(s["wo"])
-        case = await process_case(inv_b, inv_name, wo_b, wo_name, use_ai=use_ai, actor=actor)
+        # A sample already on file (same invoice bytes) is reused, not filed again as a duplicate case.
+        same = repo.find_hash_duplicates(repo.sha256_hex(inv_b))
+        case = (repo.get_case(same[0]) if same else None) or await process_case(
+            inv_b, inv_name, wo_b, wo_name, use_ai=use_ai, actor=actor)
         cases.append(case)
         exp = (expected.get(s["wo"]) or {}).get("expected")
         rows.append({"wo": s["wo"], "classification": case["classification"], "expected": exp,
