@@ -99,6 +99,7 @@ export const invoiceApi = {
   startJob: (payload) => call('/ops/jobs', { method: 'POST', body: payload }),
   getJob: (id) => call(`/ops/jobs/${encodeURIComponent(id)}`),
   jobs: () => call('/ops/jobs'),
+  lastJobs: () => call('/ops/jobs/last'),
   jobHistory: (kind = '', limit = 50) =>
     call(`/ops/jobs/history?limit=${limit}${kind ? `&kind=${encodeURIComponent(kind)}` : ''}`),
   opsMetrics: () => call('/ops/metrics'),
