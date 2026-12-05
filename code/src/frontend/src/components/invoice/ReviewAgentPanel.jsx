@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bot, Wrench, ShieldAlert, Copy, Check, Play, Pencil, Send } from 'lucide-react';
+import { Bot, Wrench, ShieldAlert, Copy, Check, Play, Pencil, Send, Eye, RefreshCw, AlertTriangle } from 'lucide-react';
 import { invoiceApi } from '../../lib/invoiceApi';
 import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { ErrorBanner } from '../ui/States';
 import { SimpleTable, fmtTime } from './shared';
+import { DeliveryModeBadge, NotifStatusBadge } from './NotificationWidgets';
 import { PolicyCitations } from './PolicyCitations';
 import { fmtUsd, fmtSec } from './CostPanel';
 
@@ -22,6 +23,9 @@ export function ReviewAgentPanel({ caseId, investigation, canRun, onDone, onErro
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(null);
   const [sendError, setSendError] = useState('');
+  const [isTestDraft, setIsTestDraft] = useState(false);
+  const [draftPreview, setDraftPreview] = useState(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
   const syncedRef = useRef('');
   const timer = useRef(null);
 
@@ -73,16 +77,61 @@ export function ReviewAgentPanel({ caseId, investigation, canRun, onDone, onErro
     }
   };
 
+  const previewDraft = async (nextTest = isTestDraft) => {
+    setPreviewBusy(true);
+    setSendError('');
+    try {
+      const p = await invoiceApi.previewNotification({
+        event_type: 'review_agent_draft',
+        case_id: caseId,
+        is_test: nextTest,
+        subject: subject.trim(),
+        body: draftBody.trim(),
+      });
+      setDraftPreview(p);
+    } catch (e) {
+      setSendError(e.message || 'Failed to preview draft.');
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
   const sendDraft = async () => {
     setSending(true);
     setSendError('');
     try {
-      const res = await invoiceApi.sendDraft(caseId, subject.trim(), draftBody.trim());
+      const res = await invoiceApi.sendDraft(caseId, subject.trim(), draftBody.trim(), {
+        is_test: isTestDraft,
+        preview_confirmed: true,
+      });
       setSent(res);
-      setEditing(false);
+      if (res.status === 'sent') setEditing(false);
       onDone?.();
     } catch (e) {
       setSendError(e.status === 403 ? 'Only approvers can send drafts to the vendor.' : e.message || 'Failed to send draft.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const retryDraft = async () => {
+    if (!sent?.notification_id) return;
+    setSending(true);
+    setSendError('');
+    try {
+      const res = await invoiceApi.retryNotification(sent.notification_id);
+      setSent({
+        ...sent,
+        status: res.status,
+        delivery_mode: res.delivery_mode,
+        is_test: res.is_test,
+        last_error: res.last_error,
+        mail_id: res.provider_message_id || res.id,
+        to: (res.to || []).join(', '),
+      });
+      onDone?.();
+    } catch (e) {
+      setSendError(e.message || 'Retry failed.');
     } finally {
       setSending(false);
     }
@@ -235,25 +284,81 @@ export function ReviewAgentPanel({ caseId, investigation, canRun, onDone, onErro
                 ) : (
                   <pre className="whitespace-pre-wrap rounded-md border border-line bg-subtle p-3 text-xs text-ink-2">{draftBody}</pre>
                 )}
+                {draftPreview && (
+                  <div className="space-y-1.5 rounded-md border border-line bg-subtle/70 p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DeliveryModeBadge mode={draftPreview.delivery_mode} isTest={draftPreview.is_test} />
+                      <span className="text-ink-3">Provider: {draftPreview.provider}</span>
+                    </div>
+                    <div><span className="text-ink-3">Why:</span> {draftPreview.reason}</div>
+                    <div>
+                      <span className="text-ink-3">Intended recipient:</span>{' '}
+                      {draftPreview.intended_recipients?.length ? draftPreview.intended_recipients.join(', ') : <span className="text-warn">None configured</span>}
+                    </div>
+                    {draftPreview.configuration_issues?.length > 0 && (
+                      <div className="text-warn">{draftPreview.configuration_issues.join(' ')}</div>
+                    )}
+                  </div>
+                )}
                 {sendError && <ErrorBanner message={sendError} />}
-                {sent && (
+                {sent && sent.status === 'sent' && (
                   <div className="flex flex-wrap items-center gap-2 rounded-md border border-ok/30 bg-ok-soft px-3 py-2 text-xs text-ok">
                     <Check className="h-4 w-4 shrink-0" />
+                    <DeliveryModeBadge mode={sent.delivery_mode} isTest={sent.is_test} />
                     <span>
                       Sent as <span className="font-mono font-medium">{sent.mail_id}</span> to {sent.to} by {sent.sent_by}
                       {sent.edited && <span className="ml-1 text-ink-2">(edited by approver)</span>}
                     </span>
                   </div>
                 )}
-                <div className="flex items-center justify-end">
-                  <Button
-                    size="sm"
-                    loading={sending}
-                    disabled={sending || !!sent || !subject.trim() || !draftBody.trim()}
-                    onClick={sendDraft}
-                  >
-                    <Send /> Send this draft
-                  </Button>
+                {sent && sent.status !== 'sent' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warn/30 bg-warn-soft px-3 py-2 text-xs text-warn">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div>
+                        <div className="flex items-center gap-2 font-medium">
+                          <NotifStatusBadge status={sent.status} />
+                          <span>Email was not sent</span>
+                        </div>
+                        {sent.last_error && <div className="mt-0.5 text-2xs">{sent.last_error}</div>}
+                      </div>
+                    </div>
+                    {sent.notification_id && ['failed', 'not_configured'].includes(sent.status) && (
+                      <Button size="xs" variant="secondary" loading={sending} onClick={retryDraft}>
+                        <RefreshCw /> Retry
+                      </Button>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink-2">
+                    <input
+                      type="checkbox"
+                      checked={isTestDraft}
+                      disabled={sending || sent?.status === 'sent'}
+                      onChange={(e) => { setIsTestDraft(e.target.checked); setDraftPreview(null); }}
+                    />
+                    <span>Send as test email ([TEST])</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={previewBusy}
+                      disabled={sending || !subject.trim() || !draftBody.trim()}
+                      onClick={() => previewDraft()}
+                    >
+                      <Eye /> Preview
+                    </Button>
+                    <Button
+                      size="sm"
+                      loading={sending}
+                      disabled={sending || sent?.status === 'sent' || !subject.trim() || !draftBody.trim()}
+                      onClick={sendDraft}
+                    >
+                      <Send /> {isTestDraft ? 'Send test draft' : 'Send this draft'}
+                    </Button>
+                  </div>
                 </div>
               </div>
             </>

@@ -68,6 +68,33 @@ class Settings(BaseSettings):
     INVOICE_USE_AI: bool = True
     INVOICE_WORKERS: int = 4  # threads per background job (bench / batch scoring)
 
+    # Email notifications (SMTP or Resend; secrets stay in env, never committed)
+    EMAIL_PROVIDER: str = "unconfigured"  # unconfigured | smtp | resend | mock
+    EMAIL_LIVE_ENABLED: bool = False
+    EMAIL_FROM_ADDRESS: str = ""
+    EMAIL_FROM_NAME: str = "SmartInvoice AI"
+    EMAIL_SMTP_HOST: str = ""
+    EMAIL_SMTP_PORT: int = 587
+    EMAIL_SMTP_USERNAME: str = ""
+    EMAIL_SMTP_PASSWORD: str = ""
+    EMAIL_SMTP_USE_TLS: bool = True
+    EMAIL_SMTP_USE_SSL: bool = False
+    RESEND_API_KEY: str = ""
+    EMAIL_TIMEOUT_SECONDS: int = 15
+    EMAIL_MAX_RETRIES: int = 3
+    EMAIL_RECIPIENTS_REVIEWERS: str = ""
+    EMAIL_RECIPIENTS_APPROVERS: str = ""
+    EMAIL_RECIPIENTS_DISCREPANCY: str = ""
+    EMAIL_RECIPIENTS_FINANCE: str = ""
+    EMAIL_RECIPIENTS_OPS: str = ""
+    EMAIL_RECIPIENTS_VENDOR_LIAISON: str = ""
+    EMAIL_TEST_RECIPIENT: str = ""
+    EMAIL_NOTIFY_HUMAN_REVIEW: bool = True
+    EMAIL_NOTIFY_DISCREPANCY: bool = True
+    EMAIL_NOTIFY_AUTHORISED_PAYMENT: bool = True
+    EMAIL_NOTIFY_PROCESSING_FAILED: bool = True
+    EMAIL_NOTIFY_REVIEW_DRAFT: bool = True
+
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "qwen3-coder"
 

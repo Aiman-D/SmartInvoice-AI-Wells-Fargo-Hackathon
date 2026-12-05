@@ -414,18 +414,68 @@ code/src/backend/app/
 │   ├── rules.py          28 checks, classify, decision gate
 │   ├── reference.py      synthetic master data
 │   ├── payment.py        SAP payment request builder
-│   ├── repository.py     SQLite storage + audit hash chain
+│   ├── notifications.py  configurable email policy, SMTP/Resend delivery, preview, retries
+│   ├── repository.py     SQLite storage + audit hash chain + notification ledger
 │   ├── cache.py · jobs.py · insights.py   scale and automation dial
 │   ├── outcome.py        outcome.xlsx
 │   └── synth.py · bench.py                hard-case bench
 ├── api/
 │   ├── invoices.py       /api/invoices/*
+│   ├── notifications.py  /api/notifications/* (config, policy, preview, test, live, retry)
 │   ├── mock_integrations.py   mock SAP, mailbox, approvals
 │   ├── vendor.py         vendor reply link
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
 code/test/                     342 offline tests
+```
+
+## Email notifications
+
+SmartInvoice AI routes email notifications through a configurable policy engine (`code/src/backend/app/invoice/notifications.py`) supporting **SMTP**, **Resend**, and offline **Mock** mode:
+
+- **Policy events (role-scoped, not broadcast):**
+  - `human_review_required` → `EMAIL_RECIPIENTS_REVIEWERS` / `EMAIL_RECIPIENTS_APPROVERS` (`Need Review` or `Authorised` awaiting human approval)
+  - `discrepancy_or_missing_info` → `EMAIL_RECIPIENTS_DISCREPANCY` (`Dispute` or `Work not done`)
+  - `authorised_payment_ready` → `EMAIL_RECIPIENTS_FINANCE` (`Authorised` payment request ready / approved)
+  - `processing_failed` → `EMAIL_RECIPIENTS_OPS` (pipeline or background job failures)
+  - `review_agent_draft` → `EMAIL_RECIPIENTS_VENDOR_LIAISON` (approver-sent Review Agent drafts)
+- **Safety & reliability:**
+  - Recipients come strictly from configured environment/policy allowlists (never extracted from invoice documents).
+  - Unconfigured credentials or recipients report `not_configured` (never falsely shown as sent).
+  - Invoice processing dispatches live email delivery asynchronously so provider outages never corrupt classification or SAP records.
+  - Deduplication keys prevent duplicate emails when processing jobs are retried, and failed notifications can be safely retried up to `EMAIL_MAX_RETRIES`.
+  - Previews and `[TEST]` emails clearly distinguish test sends from live sends; live sending requires `EMAIL_LIVE_ENABLED=true`.
+
+### Provider setup (`.env`)
+
+Copy `.env.example` to `.env` (never commit `.env`) and configure either **SMTP** or **Resend**:
+
+```dotenv
+EMAIL_PROVIDER=smtp          # unconfigured | smtp | resend | mock
+EMAIL_LIVE_ENABLED=false     # keep false until previewed and ready for live sending
+EMAIL_FROM_ADDRESS=ap-notifications@yourcompany.com
+EMAIL_FROM_NAME=SmartInvoice AI
+
+# SMTP (when EMAIL_PROVIDER=smtp)
+EMAIL_SMTP_HOST=smtp.yourprovider.com
+EMAIL_SMTP_PORT=587
+EMAIL_SMTP_USERNAME=
+EMAIL_SMTP_PASSWORD=
+EMAIL_SMTP_USE_TLS=true
+EMAIL_SMTP_USE_SSL=false
+
+# Resend HTTP API (when EMAIL_PROVIDER=resend)
+RESEND_API_KEY=
+
+# Configured recipient allowlists (comma-separated)
+EMAIL_RECIPIENTS_REVIEWERS=
+EMAIL_RECIPIENTS_APPROVERS=
+EMAIL_RECIPIENTS_DISCREPANCY=
+EMAIL_RECIPIENTS_FINANCE=
+EMAIL_RECIPIENTS_OPS=
+EMAIL_RECIPIENTS_VENDOR_LIAISON=
+EMAIL_TEST_RECIPIENT=
 ```
 
 ## Reference

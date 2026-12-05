@@ -49,6 +49,15 @@ def get_job(job_id: str):
     return job
 
 
+@router.post("/jobs/{job_id}/retry", status_code=202)
+def retry_job(job_id: str, user=Depends(require_roles_if_rbac("company", "admin"))):
+    actor = (user or {}).get("email") or (user or {}).get("sub") or "system"
+    try:
+        return jobs.retry_job(job_id, actor=actor)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+
+
 @router.get("/metrics")
 def metrics_snapshot():
     return metrics.snapshot()
