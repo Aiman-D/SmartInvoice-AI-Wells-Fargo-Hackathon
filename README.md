@@ -299,6 +299,145 @@ The full schema, with a one-line note per table, is in [`code/src/backend/schema
 | Scale | `doc_cache`, `job_runs` | Parsed documents keyed by file hash, and batch/bench job history |
 | Platform | `users`, `audit_events`, `rag_docs`, `agent_actions`, `items` | Users and roles (password hashes only), sign-in and role events, Ask AI documents, and starter-kit tables |
 
+#### Entity relationship diagram
+Lines are logical links through `case_id`, `job_id`, `vendor_id` or the user's email. They are not enforced foreign keys: cases can be deleted for a fresh demo while their audit rows are kept. Only the main columns are shown; every column is in `schema.sql`.
+
+```mermaid
+erDiagram
+    invoice_cases {
+        TEXT id PK "CASE-0001"
+        TEXT wo_number
+        TEXT invoice_number
+        TEXT status "submitted_to_sap, pending_approval, exception, approved, rejected"
+        TEXT classification "Authorised, Dispute, Work not done, Need Review"
+        TEXT route "straight_through, human_review, exception"
+        REAL confidence
+        REAL amount
+        TEXT vendor_id
+        TEXT data_json "whole case: fields, checks, trace, decision"
+    }
+    case_documents {
+        TEXT case_id PK,FK
+        TEXT doc PK "invoice or work_order"
+        TEXT filename
+        BLOB data
+    }
+    file_hashes {
+        TEXT sha256 PK
+        TEXT case_id PK,FK
+        TEXT doc PK
+    }
+    case_audit {
+        INTEGER seq PK
+        TEXT case_id FK
+        TEXT actor FK "user email or agent"
+        TEXT event
+        TEXT prev_hash
+        TEXT hash "covers prev_hash"
+    }
+    vendor_tokens {
+        TEXT token_hash PK
+        TEXT case_id FK
+        TEXT expires_at
+        TEXT used_at "single use"
+    }
+    approver_lessons {
+        INTEGER id PK
+        TEXT case_id FK
+        TEXT vendor_id
+        TEXT actor FK
+        TEXT direction "stricter or looser"
+        INTEGER active
+    }
+    sap_requests {
+        TEXT id PK "SAP-..."
+        TEXT case_id FK
+        TEXT idempotency_key
+        TEXT payload_json
+        TEXT status
+    }
+    mailbox {
+        TEXT id PK
+        TEXT case_id FK
+        TEXT to_addr
+        TEXT subject
+    }
+    email_notifications {
+        TEXT id PK "NTF-0001"
+        TEXT case_id FK
+        TEXT job_id FK
+        TEXT dedup_key "unique while pending or sent"
+        TEXT event_type FK
+        TEXT status
+        INTEGER attempts
+    }
+    notification_policy {
+        TEXT event_type PK
+        INTEGER enabled
+        TEXT recipients_json
+    }
+    job_runs {
+        TEXT id PK
+        TEXT root_job_id FK "retry of"
+        TEXT kind "batch or bench"
+        TEXT status
+        REAL accuracy
+        REAL stp_rate
+    }
+    doc_cache {
+        TEXT key PK "file sha256 + extractor version"
+        TEXT doc_json
+    }
+    learning_settings {
+        TEXT key PK "learning_enabled, auto_pay_limit, ..."
+        TEXT value
+        TEXT updated_by FK
+    }
+    users {
+        TEXT email PK
+        TEXT role "user, company, admin"
+        TEXT password_hash
+        TEXT status
+    }
+    audit_events {
+        TEXT id PK
+        TEXT actor FK
+        TEXT category "auth, rbac"
+        TEXT action
+    }
+    rag_docs {
+        TEXT id PK
+        TEXT title
+        TEXT chunks_json
+    }
+    agent_actions {
+        TEXT action_id PK
+        TEXT status
+        TEXT data
+    }
+    items {
+        TEXT id PK
+        TEXT title
+        TEXT status
+    }
+
+    invoice_cases ||--|{ case_documents : "stores PDFs"
+    invoice_cases ||--o{ file_hashes : "fingerprints"
+    invoice_cases ||--o{ case_audit : "logged in"
+    invoice_cases ||--o{ vendor_tokens : "vendor reply link"
+    invoice_cases ||--o{ approver_lessons : "teaches"
+    invoice_cases ||--o| sap_requests : "pays through"
+    invoice_cases ||--o{ mailbox : "demo emails"
+    invoice_cases ||--o{ email_notifications : "notifies"
+    notification_policy ||--o{ email_notifications : "event settings"
+    job_runs ||--o{ email_notifications : "batch emails"
+    job_runs ||--o{ job_runs : "retried as"
+    users ||--o{ case_audit : "acts in"
+    users ||--o{ approver_lessons : "decides"
+    users ||--o{ audit_events : "signs in"
+    users ||--o{ learning_settings : "changes"
+```
+
 Why this shape: a case is read and written as one unit, so it is stored as one JSON document, while the columns that dashboards filter on are kept alongside it. Postgres gets the same tables; `app/services/pg.py` translates the few SQLite-only bits (placeholders, `INSERT OR REPLACE`, autoincrement). BetterAuth's own tables (`user`, `session`, `account`, `verification`) are created by the auth service.
 
 ### Pages
