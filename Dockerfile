@@ -33,6 +33,8 @@ RUN pip install --no-cache-dir -r code/src/backend/requirements.txt
 COPY pyproject.toml ./pyproject.toml
 COPY code/src/backend ./code/src/backend
 COPY code/test ./code/test
+COPY scripts/run_holdout.py ./scripts/run_holdout.py
+COPY artifacts/holdout ./artifacts/holdout
 COPY docs ./docs
 COPY --from=frontend-builder /build/frontend/dist ./static
 
