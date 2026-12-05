@@ -57,7 +57,7 @@ export const STAGES = [
   },
 ];
 
-const RANK = { error: 3, review: 2, disagreement: 2, ok: 1, skipped: 0 };
+const RANK = { error: 3, review: 2, disagreement: 2, warning: 2, ok: 1, skipped: 0 };
 
 // Worst status among a stage's trace steps; 'not_run' when none of its steps appear.
 export function stageStatus(hits) {
@@ -69,6 +69,7 @@ const STATUS = {
   ok: { icon: CheckCircle2, ring: 'bg-ok text-white', line: 'bg-ok/40', badge: 'ok', label: 'Completed' },
   review: { icon: AlertTriangle, ring: 'bg-warn text-white', line: 'bg-warn/40', badge: 'warn', label: 'Raised for review' },
   disagreement: { icon: AlertTriangle, ring: 'bg-warn text-white', line: 'bg-warn/40', badge: 'warn', label: 'Readers disagreed' },
+  warning: { icon: AlertTriangle, ring: 'bg-warn text-white', line: 'bg-warn/40', badge: 'warn', label: 'Needs attention' },
   error: { icon: XCircle, ring: 'bg-danger text-white', line: 'bg-danger/40', badge: 'danger', label: 'Error' },
   skipped: { icon: MinusCircle, ring: 'bg-subtle text-ink-3 ring-1 ring-line-strong', line: 'bg-line', badge: 'neutral', label: 'Skipped' },
   not_run: { icon: MinusCircle, ring: 'bg-subtle text-ink-3 ring-1 ring-line', line: 'bg-line', badge: 'neutral', label: 'Not needed' },
@@ -94,7 +95,7 @@ export function PipelineTimeline({ trace, running = false }) {
       {STAGES.map((stage, i) => {
         const hits = hasTrace ? trace.filter((t) => stage.steps.includes(t.step)) : [];
         const status = hasTrace ? stageStatus(hits) : 'waiting';
-        const cfg = STATUS[status];
+        const cfg = STATUS[status] || STATUS.review; // a status the backend adds later must not blank the page
         const ms = hits.reduce((s, h) => s + (Number(h.ms) || 0), 0);
         const last = hits.filter((h) => h.summary).at(-1);
         const usedVision = hits.some((h) => h.step === 'vision_assist' && h.status !== 'skipped');
