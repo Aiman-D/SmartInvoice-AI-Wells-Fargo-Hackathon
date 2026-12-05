@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, Shield } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
+import { invoiceApi } from '../lib/invoiceApi';
 import { WaterRippleCanvas } from '../components/landing/WaterRippleCanvas';
 import { Navbar, type AuthMode, type NavSection } from '../components/landing/Navbar';
-import { PhonePreview } from '../components/landing/PhonePreview';
+import { PhonePreview, type LandingTelemetry } from '../components/landing/PhonePreview';
 import { TrustIndicators } from '../components/landing/TrustIndicators';
 import { AuthModal } from '../components/landing/AuthModal';
 
@@ -17,7 +18,7 @@ const SECTION_ORDER: Record<NavSection, number> = {
 
 export const LandingPage: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
-  const { user, enterWorkspace } = useApp();
+  const { user, health, enterWorkspace } = useApp();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const authModalOpen = pathname === '/login' || pathname === '/signup';
@@ -29,6 +30,108 @@ export const LandingPage: React.FC = () => {
     dir: 1 | -1;
     count: number;
   } | null>(null);
+
+  const [telemetryData, setTelemetryData] = useState<{
+    loading: boolean;
+    totalCases: number;
+    stpRate: number | null;
+    samplesCount: number;
+    confidenceThreshold: number | null;
+    liveCase: any | null;
+  }>({
+    loading: true,
+    totalCases: 0,
+    stpRate: null,
+    samplesCount: 0,
+    confidenceThreshold: null,
+    liveCase: null,
+  });
+
+  // Single shared telemetry fetch for the entire landing page (no redundant API requests)
+  useEffect(() => {
+    if (health.checking) return;
+    if (!health.connected) {
+      setTelemetryData((prev) => ({ ...prev, loading: false, liveCase: null }));
+      return;
+    }
+
+    let active = true;
+    const loadTelemetry = async () => {
+      try {
+        const [dashboard, cases, samples, arch] = await Promise.all([
+          invoiceApi.dashboard().catch(() => null),
+          invoiceApi.cases().catch(() => []),
+          invoiceApi.samples().catch(() => []),
+          invoiceApi.opsArchitecture().catch(() => null),
+        ]);
+        if (!active) return;
+
+        const caseList = Array.isArray(cases) ? cases : [];
+        const featured =
+          caseList.find((c) => c.status === 'exception' || c.status === 'pending_approval') ||
+          caseList[0] ||
+          null;
+
+        setTelemetryData({
+          loading: false,
+          totalCases: typeof dashboard?.total === 'number' ? dashboard.total : caseList.length,
+          stpRate: typeof dashboard?.stp_rate === 'number' ? dashboard.stp_rate : null,
+          samplesCount: Array.isArray(samples) ? samples.length : 0,
+          confidenceThreshold:
+            typeof arch?.settings?.confidence_threshold === 'number'
+              ? arch.settings.confidence_threshold
+              : null,
+          liveCase: featured,
+        });
+      } catch {
+        if (!active) return;
+        setTelemetryData((prev) => ({ ...prev, loading: false }));
+      }
+    };
+
+    loadTelemetry();
+    return () => {
+      active = false;
+    };
+  }, [health.checking, health.connected]);
+
+  // Keep top navbar indicator synced cleanly when scrolling manually
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const ids: NavSection[] = ['overview', 'capabilities', 'security'];
+    const elements = ids
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (!elements.length) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio);
+        if (visible[0]?.target?.id) {
+          setActiveSection(visible[0].target.id as NavSection);
+        }
+      },
+      { rootMargin: '-25% 0px -45% 0px', threshold: [0.15, 0.4, 0.7] }
+    );
+
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
+  const telemetry: LandingTelemetry = {
+    loading: health.checking || telemetryData.loading,
+    connected: health.connected,
+    aiProvider: health.aiProvider || 'unknown',
+    latencyMs: typeof health.latencyMs === 'number' ? health.latencyMs : null,
+    totalCases: telemetryData.totalCases,
+    stpRate: telemetryData.stpRate,
+    samplesCount: telemetryData.samplesCount,
+    confidenceThreshold: telemetryData.confidenceThreshold,
+    liveCase: telemetryData.liveCase,
+    features: health.features || {},
+  };
 
   const openAuth = (mode: AuthMode) => {
     navigate(mode === 'register' ? '/signup' : '/login');
@@ -156,13 +259,13 @@ export const LandingPage: React.FC = () => {
 
             {/* Right Smartphone-Inspired Preview */}
             <div className="w-full max-w-[380px] shrink-0 lg:w-auto">
-              <PhonePreview activeStageIndex={highlightedStage} />
+              <PhonePreview activeStageIndex={highlightedStage} telemetry={telemetry} />
             </div>
           </motion.div>
         </section>
 
         {/* Three Product Principles & Security Assurance */}
-        <TrustIndicators flipState={flipState} />
+        <TrustIndicators flipState={flipState} telemetry={telemetry} />
       </main>
 
       {/* Minimal Security-Focused Footer */}
