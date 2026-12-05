@@ -13,6 +13,7 @@ import { ReviewAgentPanel } from '../components/invoice/ReviewAgentPanel';
 import { VendorRiskChip } from '../components/invoice/VendorRisk';
 import { CaseCostCard } from '../components/invoice/CostPanel';
 import { VerdictBanner } from '../components/invoice/Verdict';
+import { AgentGraph } from '../components/invoice/AgentGraph';
 import { ClassBadge, StatusBadge, ConfBar, KV, SimpleTable, BackendRequired, useBackendReady, currentCaseId, openCase, duplicateOf, pct, fmtTime, CLASSES } from '../components/invoice/shared';
 
 const AGENT_OF = {
@@ -261,6 +262,12 @@ export function CaseDetailPage() {
           />
         </Card>
       </div>
+
+      {c.trace?.length > 0 && (
+        <Card title="How the agent processed this case" subtitle="Steps that ran, from the case trace">
+          <AgentGraph trace={c.trace} />
+        </Card>
+      )}
 
       <Card title="Checks" subtitle={`${(c.checks || []).filter((x) => x.status === 'PASS').length} of ${(c.checks || []).length} passed`}>
         <ChecksList checks={c.checks} />
