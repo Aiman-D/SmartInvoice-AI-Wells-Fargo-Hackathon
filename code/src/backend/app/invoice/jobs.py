@@ -64,7 +64,8 @@ def bench_available() -> bool:
     return _bench_module() is not None
 
 
-def start_job(kind: str, params: Optional[dict] = None, actor: str = "system") -> dict:
+def start_job(kind: str, params: Optional[dict] = None, actor: str = "system",
+              root_job_id: Optional[str] = None) -> dict:
     params = dict(params or {})
     if kind not in ("samples", "bench"):
         raise ValueError("kind must be 'samples' or 'bench'")
@@ -72,7 +73,9 @@ def start_job(kind: str, params: Optional[dict] = None, actor: str = "system") -
         if not bench_available():
             raise RuntimeError("bench module is not available in this build")
         params["n"] = max(1, min(int(params.get("n") or 200), MAX_N))
-    job = {"id": "JOB-" + uuid.uuid4().hex[:8], "kind": kind, "status": "queued", "actor": actor, "params": params,
+    jid = "JOB-" + uuid.uuid4().hex[:8]
+    job = {"id": jid, "root_job_id": root_job_id or jid, "kind": kind, "status": "queued",
+           "actor": actor, "params": params,
            "total": params.get("n", 0) if kind == "bench" else 0, "done": 0, "failed": 0,
            "created_at": _now(), "started_at": None, "finished_at": None, "throughput_per_min": 0.0,
            "p50_ms": None, "p95_ms": None, "result": None, "error": None}
@@ -101,6 +104,16 @@ def list_jobs(limit: int = 10) -> list[dict]:
     return [_public(j) for j in jobs]
 
 
+def retry_job(job_id: str, actor: str = "system") -> dict:
+    """Retry a job while preserving root_job_id so already-sent notifications are not duplicated."""
+    with _lock:
+        orig = _jobs.get(job_id)
+    if not orig:
+        raise LookupError(f"Job {job_id} not found")
+    return start_job(orig["kind"], dict(orig.get("params") or {}), actor=actor,
+                     root_job_id=orig.get("root_job_id") or orig["id"])
+
+
 def reset() -> None:
     """Forget finished jobs (tests)."""
     with _lock:
@@ -117,8 +130,21 @@ def _run(job: dict) -> None:
     try:
         result = _run_samples(job) if job["kind"] == "samples" else _run_bench(job)
         _update(job, status="done", result=result)
+        if job.get("failed"):
+            from app.invoice import notifications
+            notifications.notify_processing_failed(
+                job["id"], f"{job['failed']} item(s) failed in {job['kind']} job {job['id']}.",
+                actor=job.get("actor") or "system", job_id=job["id"], source="batch_job",
+                dedup_key=notifications.make_dedup_key(job["id"], "processing_failed"),
+            )
     except Exception as exc:  # noqa: BLE001
-        _update(job, status="failed", error=str(exc)[:300])
+        from app.invoice import notifications
+        err = notifications.sanitize_error(exc)
+        _update(job, status="failed", error=err)
+        notifications.notify_processing_failed(
+            job["id"], err, actor=job.get("actor") or "system", job_id=job["id"], source="batch_job",
+            dedup_key=notifications.make_dedup_key(job["id"], "processing_failed"),
+        )
     finally:
         elapsed = max(time.perf_counter() - t0, 1e-6)
         with _lock:
@@ -144,14 +170,22 @@ def _run_samples(job: dict) -> dict:
         t = time.perf_counter()
         try:
             inv_name, inv_b, wo_name, wo_b = agent.sample_pair(wo)
-            case = asyncio.run(agent.process_case(inv_b, inv_name, wo_b, wo_name, use_ai=use_ai, actor=job["actor"]))
+            scope = f"job:{job.get('root_job_id') or job['id']}:{wo}"
+            case = asyncio.run(agent.process_case(inv_b, inv_name, wo_b, wo_name, use_ai=use_ai,
+                                                  actor=job["actor"], dedup_scope=scope, job_id=job["id"]))
             exp = (expected.get(wo) or {}).get("expected")
             row = {"wo": wo, "classification": case["classification"], "expected": exp,
                    "match": case["classification"] == exp if exp else None, "route": case["decision"]["route"],
                    "confidence": case["confidence"], "case_id": case["id"]}
             with _lock:
                 rows.append(row)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            from app.invoice import notifications
+            notifications.notify_processing_failed(
+                wo, f"{wo}: {notifications.sanitize_error(exc)}", actor=job.get("actor") or "system",
+                job_id=job["id"], source="batch_job_item",
+                dedup_key=notifications.make_dedup_key(job.get("root_job_id") or job["id"], wo, "processing_failed"),
+            )
             with _lock:
                 job["failed"] += 1
         finally:

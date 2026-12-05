@@ -15,6 +15,7 @@ import { VendorRiskChip } from '../components/invoice/VendorRisk';
 import { CaseCostCard } from '../components/invoice/CostPanel';
 import { VerdictBanner } from '../components/invoice/Verdict';
 import { AgentGraph } from '../components/invoice/AgentGraph';
+import { NotifStatusBadge, DeliveryModeBadge, NotificationPreviewPanel, RetryButton, eventLabel } from '../components/invoice/NotificationWidgets';
 import { ClassBadge, StatusBadge, ConfBar, KV, SimpleTable, BackendRequired, useBackendReady, openCase, duplicateOf, pct, fmtTime, CLASSES } from '../components/invoice/shared';
 
 const AGENT_OF = {
@@ -40,6 +41,7 @@ export function CaseDetailPage() {
   const [overrideCls, setOverrideCls] = useState(CLASSES[0]);
   const [note, setNote] = useState('');
   const [decisionError, setDecisionError] = useState('');
+  const [retryingId, setRetryingId] = useState('');
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -86,6 +88,22 @@ export function CaseDetailPage() {
       addToast(denied ? e.message : `Failed: ${e.message}`, 'error');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const retryNotif = async (notificationId) => {
+    setRetryingId(notificationId);
+    try {
+      const res = await invoiceApi.retryNotification(notificationId);
+      addToast(
+        res.status === 'sent' ? `Notification ${res.id} sent.` : `Retry finished with status: ${res.status}`,
+        res.status === 'sent' ? 'success' : 'warning'
+      );
+      await load();
+    } catch (e) {
+      addToast(e.message || 'Retry failed.', 'error');
+    } finally {
+      setRetryingId('');
     }
   };
 
@@ -319,15 +337,92 @@ export function CaseDetailPage() {
         >
           {prettyJson ? <pre className="max-h-96 overflow-auto rounded bg-subtle p-3 font-mono text-2xs text-ink">{prettyJson}</pre> : <div className="text-xs text-ink-3">No payment request was created for this case.</div>}
         </Card>
-        <Card title="Exception email" subtitle={c.exception_email ? `Sent ${fmtTime(c.exception_email.sent_at)}` : undefined}>
-          {c.exception_email ? (
-            <div className="space-y-1 text-xs">
-              <div><span className="text-ink-3">To:</span> {[].concat(c.exception_email.to || '').join(', ')}</div>
-              {c.exception_email.cc?.length > 0 && <div><span className="text-ink-3">Cc:</span> {[].concat(c.exception_email.cc).join(', ')}</div>}
-              <div className="font-medium text-ink">{c.exception_email.subject}</div>
-              <pre className="whitespace-pre-wrap rounded bg-subtle p-3 font-sans text-ink-2">{c.exception_email.body}</pre>
-            </div>
-          ) : <div className="text-xs text-ink-3">No exception email was sent.</div>}
+        <Card
+          title="Email notifications"
+          subtitle={
+            (c.notifications?.length || 0) > 0
+              ? `${c.notifications.length} notification record(s)`
+              : c.exception_email
+                ? `Recorded ${fmtTime(c.exception_email.sent_at)}`
+                : 'Policy-driven notifications for review, discrepancies, payment readiness, and failures'
+          }
+        >
+          {(() => {
+            const list = c.notifications?.length
+              ? c.notifications
+              : c.exception_email
+                ? [{
+                    id: c.exception_email.notification_id || c.exception_email.id,
+                    event_type: c.exception_email.kind || 'discrepancy_or_missing_info',
+                    reason: c.exception_email.reason || 'Case exception notification',
+                    delivery_mode: c.exception_email.delivery_mode || 'mock',
+                    is_test: Boolean(c.exception_email.is_test),
+                    to: [].concat(c.exception_email.to || []).filter(Boolean),
+                    cc: [].concat(c.exception_email.cc || []).filter(Boolean),
+                    subject: c.exception_email.subject,
+                    body_preview: c.exception_email.body,
+                    status: c.exception_email.status || 'sent',
+                    last_error: c.exception_email.last_error,
+                    sent_at: c.exception_email.sent_at,
+                    updated_at: c.exception_email.sent_at,
+                    attempts: 1,
+                    max_attempts: 3,
+                  }]
+                : [];
+            const defaultEvent =
+              c.classification === 'Authorised'
+                ? (c.status === 'pending_approval' ? 'human_review_required' : 'authorised_payment_ready')
+                : c.classification === 'Need Review'
+                  ? 'human_review_required'
+                  : 'discrepancy_or_missing_info';
+            return (
+              <div className="space-y-4">
+                {list.length === 0 ? (
+                  <div className="text-xs text-ink-3">No notifications recorded for this case yet.</div>
+                ) : (
+                  <div className="space-y-3">
+                    {list.map((n) => (
+                      <div key={n.id} className="space-y-2 rounded-md border border-line bg-subtle/50 p-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-ink">{eventLabel(n.event_type)}</span>
+                            <NotifStatusBadge status={n.status} />
+                            <DeliveryModeBadge mode={n.delivery_mode} isTest={n.is_test} />
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-2xs text-ink-3">
+                              {fmtTime(n.sent_at || n.updated_at)} · attempts {n.attempts ?? 0}/{n.max_attempts ?? 3}
+                            </span>
+                            {canAct && <RetryButton notification={n} onRetry={retryNotif} busy={retryingId === n.id} />}
+                          </div>
+                        </div>
+                        {n.reason && <div><span className="text-ink-3">Why:</span> <span className="text-ink-2">{n.reason}</span></div>}
+                        <div>
+                          <span className="text-ink-3">To:</span>{' '}
+                          {n.to?.length ? <span className="text-ink">{n.to.join(', ')}</span> : <span className="text-warn">No configured recipients</span>}
+                          {n.cc?.length > 0 && <span className="ml-3 text-ink-3">Cc: <span className="text-ink-2">{n.cc.join(', ')}</span></span>}
+                        </div>
+                        {n.last_error && (
+                          <div className="rounded border border-danger/30 bg-danger-soft px-2.5 py-1.5 text-danger">
+                            {n.last_error}
+                          </div>
+                        )}
+                        <div className="font-medium text-ink">{n.subject}</div>
+                        <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded bg-surface p-2.5 font-sans text-ink-2">{n.body_preview}</pre>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {canAct && (
+                  <NotificationPreviewPanel
+                    caseId={c.id}
+                    defaultEvent={defaultEvent}
+                    onSent={load}
+                  />
+                )}
+              </div>
+            );
+          })()}
         </Card>
       </div>
 

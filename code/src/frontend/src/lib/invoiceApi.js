@@ -57,12 +57,34 @@ export const invoiceApi = {
   investigate: (id, useAi = true) =>
     call(`/invoices/cases/${encodeURIComponent(id)}/investigate?use_ai=${useAi}`, { method: 'POST', timeout: 120000 }),
   askVendor: (id) => call(`/invoices/cases/${encodeURIComponent(id)}/ask-vendor`, { method: 'POST' }),
-  sendDraft: (caseId, subject, body) =>
-    call(`/invoices/cases/${encodeURIComponent(caseId)}/send-draft`, { method: 'POST', body: { subject, body } }),
+  sendDraft: (caseId, subject, body, opts = {}) =>
+    call(`/invoices/cases/${encodeURIComponent(caseId)}/send-draft`, {
+      method: 'POST',
+      body: { subject, body, ...opts },
+    }),
+  notificationConfig: () => call('/notifications/config'),
+  updateNotificationPolicy: (eventType, enabled, recipients) =>
+    call(`/notifications/policy/${encodeURIComponent(eventType)}`, {
+      method: 'PUT',
+      body: { enabled, recipients },
+    }),
+  notifications: (caseId, status) => {
+    const q = new URLSearchParams();
+    if (caseId) q.set('case_id', caseId);
+    if (status) q.set('status', status);
+    const qs = q.toString();
+    return call(`/notifications${qs ? `?${qs}` : ''}`);
+  },
+  previewNotification: (payload) => call('/notifications/preview', { method: 'POST', body: payload }),
+  sendTestNotification: (payload) => call('/notifications/test', { method: 'POST', body: payload }),
+  sendLiveNotification: (payload) => call('/notifications/send', { method: 'POST', body: payload }),
+  retryNotification: (id) => call(`/notifications/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
+  retryJob: (id) => call(`/ops/jobs/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   dashboard: () => call('/invoices/dashboard'),
   cost: () => call('/invoices/cost'),
   vendorRisk: () => call('/invoices/vendors/risk'),
   mailbox: () => call('/mock/mailbox'),
+  sendMockEmail: (payload) => call('/mock/email/send', { method: 'POST', body: payload }),
   sapPayments: () => call('/mock/sap/payment-requests'),
   suppliers: () => call('/mock/suppliers/V-204'),
   contracts: () => call('/mock/contracts'),
