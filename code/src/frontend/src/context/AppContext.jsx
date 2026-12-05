@@ -35,7 +35,6 @@ export function AppProvider({ children }) {
   // Auth User State (null until verified via /auth/me, /auth/login, or /auth/register)
   const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authPrefillEmail, setAuthPrefillEmail] = useState('');
 
   const domainConfig = DOMAIN_PRESETS[DEFAULT_PRESET_KEY];
 
@@ -132,52 +131,6 @@ export function AppProvider({ children }) {
     };
   }, []);
 
-  const openLoginForRole = useCallback((roleKey = '') => {
-    if (roleKey && ROLES[roleKey]) {
-      setAuthPrefillEmail(ROLES[roleKey].demoEmail);
-    }
-    setAuthModalOpen(true);
-  }, []);
-
-  const switchDemoRole = useCallback(
-    async (nextRole) => {
-      if (!ROLES[nextRole]) return false;
-      try {
-        const res = await api.demoSwitchRole(nextRole, { mockMode });
-        if (res?.offline && !FEATURES.OFFLINE_DEMO) {
-          addToast('Backend API is offline — start the server to sign in.', 'error');
-          return false;
-        }
-        const nextUser = res?.user;
-        if (!nextUser) return false;
-        setUser(nextUser);
-        setActiveRole(nextRole);
-        if (FEATURES.RBAC_VIEWS) {
-          setActiveTab(ROLES[nextRole].homeTab);
-        }
-        addToast(
-          res.offline
-            ? `Switched to ${ROLES[nextRole].portalTitle} (Offline Mock)`
-            : `Switched to ${ROLES[nextRole].portalTitle} (${nextUser.email})`,
-          'info'
-        );
-        return true;
-      } catch (e) {
-        if (e?.status === 403 || e?.status === 401) {
-          addToast(
-            `Demo role switching is disabled on this server — sign in as ${ROLES[nextRole].label} to switch portals.`,
-            'warning'
-          );
-          openLoginForRole(nextRole);
-        } else {
-          addToast(`Role switch failed: ${e?.message || 'Unknown error'}`, 'error');
-        }
-        return false;
-      }
-    },
-    [mockMode, addToast, openLoginForRole]
-  );
-
   const handleSetUser = useCallback((u) => {
     setUser(u);
     if (u?.role && ROLES[u.role]) {
@@ -238,11 +191,8 @@ export function AppProvider({ children }) {
         logout,
         authModalOpen,
         setAuthModalOpen,
-        authPrefillEmail,
-        openLoginForRole,
         activeRole,
         roleConfig,
-        switchDemoRole,
         showLanding,
         setShowLanding,
         enterWorkspace,
