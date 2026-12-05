@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, User, Building2, Shield } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
+import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
+import { DEMO_ACCOUNTS } from '../../config/demoAccounts';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -9,32 +11,29 @@ export function AuthModal({ forceOpen = false }) {
   const {
     authModalOpen,
     setAuthModalOpen,
-    authPrefillEmail,
     setUser,
-    switchDemoRole,
-    health,
     mockMode,
     addToast,
     domainConfig,
   } = useApp();
   const [mode, setMode] = useState('login');
+  const [selectedRole, setSelectedRole] = useState('user');
+  const [inviteCode, setInviteCode] = useState('');
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('company@demo.dev');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (authPrefillEmail) {
-      setEmail(authPrefillEmail);
+    if (authModalOpen) {
       setPassword('');
-      setMode('login');
+      setInviteCode('');
       setError('');
     }
-  }, [authPrefillEmail, authModalOpen]);
+  }, [authModalOpen]);
 
   const isOpen = forceOpen || authModalOpen;
-  const allowQuickSwitch = mockMode || health.allowDemoRoleSwitch;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -43,31 +42,29 @@ export function AuthModal({ forceOpen = false }) {
     try {
       const res =
         mode === 'login'
-          ? await api.login({ email, password, mockMode })
-          : await api.register({ name, email, password, mockMode });
+          ? await api.login({ email: email.trim(), password, mockMode })
+          : await api.register({
+              name: name.trim(),
+              email: email.trim(),
+              password,
+              role: selectedRole,
+              invite_code: inviteCode.trim(),
+              mockMode,
+            });
       setUser(res.user);
       setAuthModalOpen(false);
       setPassword('');
-      addToast(`Signed in as ${res.user.name} (${res.user.role})`, 'success');
+      setInviteCode('');
+      if (mode === 'register' && res.user?.requested_role) {
+        addToast(
+          `Account created as ${ROLES[res.user.role]?.label || res.user.role}. ${ROLES[res.user.requested_role]?.label || res.user.requested_role} access requested.`,
+          'info'
+        );
+      } else {
+        addToast(`Signed in as ${res.user.name} (${ROLES[res.user.role]?.label || res.user.role})`, 'success');
+      }
     } catch (err) {
       setError(err.message || 'Authentication failed');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const quickRole = async (targetRole) => {
-    if (!allowQuickSwitch) {
-      setEmail(`${targetRole}@demo.dev`);
-      setPassword('');
-      setMode('login');
-      setError('Enter the password for this account (demo-switch is disabled in production).');
-      return;
-    }
-    setLoading(true);
-    try {
-      await switchDemoRole(targetRole);
-      setAuthModalOpen(false);
     } finally {
       setLoading(false);
     }
@@ -80,46 +77,81 @@ export function AuthModal({ forceOpen = false }) {
       open={isOpen}
       onClose={forceOpen ? undefined : () => setAuthModalOpen(false)}
       title={mode === 'login' ? `Sign in to ${domainConfig.appName}` : 'Create an account'}
-      subtitle={
-        allowQuickSwitch
-          ? 'Use a demo persona or your email and password'
-          : 'Email and password required'
-      }
+      subtitle={mode === 'login' ? 'Enter your email and password' : 'Select your RBAC role and register'}
       maxWidth="max-w-md"
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2">
-          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('user')}>
-            <User className="h-3.5 w-3.5 text-info" /> User
-          </Button>
-          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('company')}>
-            <Building2 className="h-3.5 w-3.5 text-accent" /> Company
-          </Button>
-          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('admin')}>
-            <Shield className="h-3.5 w-3.5 text-danger" /> Admin
-          </Button>
-        </div>
-
-        <div className="relative text-center text-2xs text-ink-3">
-          <span className="bg-surface px-2">sign in with email & password</span>
-        </div>
-
         <form onSubmit={handleSubmit} className="space-y-3">
+          {mode === 'login' && (
+            <div>
+              <label className="label">Autofill demo account</label>
+              <div className="grid grid-cols-3 gap-2">
+                {ROLE_ORDER.map((rk) => (
+                  <Button
+                    key={rk}
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={loading}
+                    title={`Fill in ${DEMO_ACCOUNTS[rk].email}`}
+                    onClick={() => {
+                      setEmail(DEMO_ACCOUNTS[rk].email);
+                      setPassword(DEMO_ACCOUNTS[rk].password);
+                      setError('');
+                    }}
+                  >
+                    {ROLES[rk].label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
           {mode === 'register' && (
             <>
+              <div>
+                <label className="label">Role (RBAC)</label>
+                <select
+                  className={inputClass}
+                  value={selectedRole}
+                  onChange={(e) => {
+                    setSelectedRole(e.target.value);
+                    if (e.target.value === 'user') setInviteCode('');
+                  }}
+                >
+                  {ROLE_ORDER.map((rk) => (
+                    <option key={rk} value={rk}>
+                      {ROLES[rk].label} ({ROLES[rk].portalTitle})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {selectedRole !== 'user' && (
+                <div>
+                  <label className="label">Invite code (optional)</label>
+                  <input
+                    type="password"
+                    className={inputClass}
+                    placeholder="Leave blank to request Admin approval"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                  />
+                </div>
+              )}
               <div>
                 <label className="label">Full name</label>
                 <input
                   required
                   className={inputClass}
-                  placeholder="Alex Rivera"
+                  placeholder="Enter your full name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
-                New accounts start with standard access. An administrator can change your role.
-              </p>
+              {selectedRole !== 'user' && (
+                <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
+                  Without an invite code, new accounts start as AP Processor until an Auditor / Admin approves the role request.
+                </p>
+              )}
             </>
           )}
           <div>
@@ -127,6 +159,7 @@ export function AuthModal({ forceOpen = false }) {
             <input
               type="email"
               required
+              placeholder="name@company.com"
               className={inputClass}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
