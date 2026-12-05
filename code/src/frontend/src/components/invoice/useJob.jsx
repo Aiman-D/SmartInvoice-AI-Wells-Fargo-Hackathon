@@ -38,8 +38,15 @@ export function useJob() {
     }
   }, [poll]);
 
+  // Pick up a job that is already on the server (e.g. still running after a page reload).
+  const resume = useCallback((j) => {
+    if (!j) return;
+    setJob(j);
+    if (j.status === 'queued' || j.status === 'running') poll(j.id);
+  }, [poll]);
+
   const running = job && (job.status === 'queued' || job.status === 'running');
-  return { job, error, start, running };
+  return { job, error, start, resume, running };
 }
 
 export function JobProgress({ job }) {
