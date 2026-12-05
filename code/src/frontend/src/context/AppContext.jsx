@@ -1,10 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { pathFor, tabFor } from '../config/routes';
 import { api, getAuthToken, setAuthToken } from '../lib/api';
 import { DOMAIN_PRESETS, DEFAULT_PRESET_KEY } from '../config/domainConfig';
 import { FEATURES } from '../config/features';
 import { ROLES, DEFAULT_ROLE } from '../config/roleConfig';
 
-const AppContext = createContext(null);
+const AppContext = createContext(/** @type {any} */ (null));
 
 export function AppProvider({ children }) {
   const [mockMode, setMockMode] = useState(
@@ -24,11 +26,20 @@ export function AppProvider({ children }) {
   const [activeRole, setActiveRole] = useState(DEFAULT_ROLE);
   const roleConfig = ROLES[activeRole] || ROLES.company;
 
-  const [activeTab, setActiveTab] = useState(
-    FEATURES.RBAC_VIEWS ? ROLES[DEFAULT_ROLE].homeTab : 'invoice-dashboard'
-  );
+  // The URL is the source of truth for which page is open
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeTab = tabFor(location.pathname);
+  const setActiveTab = useCallback((tab, id) => navigate(pathFor(tab, id)), [navigate]);
 
-  // Auth User State (null until verified via /auth/me, /auth/login, or /auth/demo-switch)
+  // Protected pages wait for the stored session to be checked before redirecting to /login
+  const [authReady, setAuthReady] = useState(!FEATURES.AUTH);
+  const returnTo = useRef('');
+  useEffect(() => {
+    if (location.state?.from) returnTo.current = location.state.from;
+  }, [location.state]);
+
+  // Auth User State (null until verified via /auth/me, /auth/login, or /auth/register)
   const [user, setUser] = useState(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authPrefillEmail, setAuthPrefillEmail] = useState('');
@@ -75,41 +86,31 @@ export function AppProvider({ children }) {
     return () => clearInterval(timer);
   }, [checkHealth]);
 
-  // On startup: restore real JWT session via /auth/me, or auto-acquire default dev role ONLY if server allows it
+  // On startup: restore real JWT session via /auth/me; never auto-login without credentials
   useEffect(() => {
     if (!FEATURES.AUTH) return;
     let active = true;
 
     const initSession = async () => {
-      if (getAuthToken()) {
-        try {
-          const existing = await api.me({ mockMode });
-          if (active && existing) {
-            setUser(existing);
-            if (ROLES[existing.role]) {
-              setActiveRole(existing.role);
-              if (FEATURES.RBAC_VIEWS) setActiveTab(ROLES[existing.role].homeTab);
-            }
-            return;
-          }
-        } catch {
-          setAuthToken('');
-        }
+      if (!getAuthToken()) {
+        if (active) setUser(null);
+        return;
       }
-
       try {
-        const res = await api.demoSwitchRole(DEFAULT_ROLE, { mockMode });
-        if (active && res?.user) {
-          setUser(res.user);
-          setActiveRole(res.user.role);
+        const existing = await api.me({ mockMode });
+        if (active && existing) {
+          setUser(existing);
+          if (ROLES[existing.role]) setActiveRole(existing.role);
         }
       } catch {
-        // ALLOW_DEMO_ROLE_SWITCH=false on production server: stay unauthenticated cleanly until login
+        setAuthToken('');
         if (active) setUser(null);
       }
     };
 
-    initSession();
+    initSession().finally(() => {
+      if (active) setAuthReady(true);
+    });
     return () => {
       active = false;
     };
@@ -128,18 +129,16 @@ export function AppProvider({ children }) {
       try {
         const res = await api.demoSwitchRole(nextRole, { mockMode });
         const nextUser = res?.user;
-        if (!nextUser) return;
+        if (!nextUser) return false;
         setUser(nextUser);
         setActiveRole(nextRole);
-        if (FEATURES.RBAC_VIEWS) {
-          setActiveTab(ROLES[nextRole].homeTab);
-        }
         addToast(
           res.offline
             ? `Switched to ${ROLES[nextRole].portalTitle} (Offline Mock)`
             : `Switched to ${ROLES[nextRole].portalTitle} (${nextUser.email})`,
           'info'
         );
+        return true;
       } catch (e) {
         if (e?.status === 403 || e?.status === 401) {
           addToast(
@@ -150,6 +149,7 @@ export function AppProvider({ children }) {
         } else {
           addToast(`Role switch failed: ${e?.message || 'Unknown error'}`, 'error');
         }
+        return false;
       }
     },
     [mockMode, addToast, openLoginForRole]
@@ -157,19 +157,26 @@ export function AppProvider({ children }) {
 
   const handleSetUser = useCallback((u) => {
     setUser(u);
-    if (u?.role && ROLES[u.role]) {
-      setActiveRole(u.role);
-      if (FEATURES.RBAC_VIEWS) {
-        setActiveTab(ROLES[u.role].homeTab);
-      }
-    }
+    if (u?.role && ROLES[u.role]) setActiveRole(u.role);
   }, []);
 
   const logout = useCallback(() => {
     setAuthToken('');
     setUser(null);
+    returnTo.current = '';
+    navigate('/');
     addToast('Signed out', 'info');
-  }, [addToast]);
+  }, [addToast, navigate]);
+
+  const enterWorkspace = useCallback(() => {
+    const target = returnTo.current || pathFor('invoice-dashboard');
+    returnTo.current = '';
+    navigate(target);
+  }, [navigate]);
+
+  const exitToLanding = useCallback(() => {
+    navigate('/');
+  }, [navigate]);
 
   const toggleMockMode = useCallback(() => {
     setMockMode((prev) => {
@@ -208,6 +215,9 @@ export function AppProvider({ children }) {
         activeRole,
         roleConfig,
         switchDemoRole,
+        authReady,
+        enterWorkspace,
+        exitToLanding,
       }}
     >
       {children}

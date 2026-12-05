@@ -31,10 +31,8 @@ export function ConfBar({ value }) {
   );
 }
 
-// Case detail has no router: the open case id lives in the URL hash (#case=CASE-0001).
 export function openCase(setActiveTab, id) {
-  window.location.hash = `case=${id}`;
-  setActiveTab('invoice-case');
+  setActiveTab('invoice-case', id);
 }
 // Earlier live cases holding the identical invoice file (older cases only have it in the file-hash check).
 export function duplicateOf(c) {
@@ -42,7 +40,6 @@ export function duplicateOf(c) {
   const chk = (c?.checks || []).find((x) => x.id === 'duplicate.file_hash' && x.status !== 'PASS');
   return chk ? (chk.reason || '').match(/CASE-\d+/g) || [] : [];
 }
-export const currentCaseId = () => (window.location.hash.match(/case=([^&]+)/) || [])[1] || '';
 
 // Invoice pages need the FastAPI backend (no offline mock for documents).
 export function useBackendReady() {

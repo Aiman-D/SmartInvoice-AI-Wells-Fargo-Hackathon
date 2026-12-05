@@ -137,16 +137,21 @@ export const api = {
     return res;
   },
 
-  async register({ name, email, password, role = 'analyst', mockMode = false }) {
+  async register({ name, email, password, org = '', role = 'user', mockMode = false }) {
     if (mockMode) {
-      const user = { email, name, role };
+      const user = { email, name, role, org: org || 'Workspace' };
       const token = 'mock-jwt-token-demo';
       if (token && !token.startsWith('mock-jwt')) setAuthToken(token);
       return { access_token: token, user };
     }
     const res = await request('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ name, email, password, role }),
+      body: JSON.stringify({
+        name,
+        email,
+        password,
+        ...(org && org.trim() ? { org: org.trim() } : {}),
+      }),
     });
     setAuthToken(res.access_token);
     return res;

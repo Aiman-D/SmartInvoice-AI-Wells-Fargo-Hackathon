@@ -1,0 +1,1 @@
+{"name":"smartinvoice-auth","private":true,"type":"module","scripts":{"start":"node server.mjs"},"dependencies":{"better-auth":"^1.7.29"},"engines":{"node":">=22.13"}}
