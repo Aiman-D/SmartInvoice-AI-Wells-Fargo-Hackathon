@@ -10,11 +10,13 @@ import {
   SlidersHorizontal,
   ScrollText,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ROUTES } from '../../config/routes';
 import { useApp } from '../../context/AppContext';
 import { FEATURES } from '../../config/features';
 
 export function Sidebar() {
-  const { activeTab, setActiveTab, domainConfig, health, mockMode, roleConfig } = useApp();
+  const { activeTab, domainConfig, health, mockMode, roleConfig, exitToLanding } = useApp();
 
   const allItems = [
     { id: 'invoice-dashboard', label: 'Invoice dashboard', icon: Receipt },
@@ -34,21 +36,26 @@ export function Sidebar() {
 
   return (
     <aside className="hidden border-r border-line bg-surface md:flex md:w-60 md:flex-col">
-      <div className="flex h-14 items-center gap-2.5 border-b border-line px-5">
+      <button
+        type="button"
+        onClick={exitToLanding}
+        title="Back to SmartInvoice overview"
+        className="flex h-14 w-full items-center gap-2.5 border-b border-line px-5 text-left transition-colors hover:bg-subtle/60"
+      >
         <div className="flex h-7 w-7 items-center justify-center rounded-md bg-accent text-xs font-bold text-white">
           {(domainConfig.appName || 'A').charAt(0)}
         </div>
         <span className="truncate text-sm font-semibold tracking-tight text-ink">{domainConfig.appName}</span>
-      </div>
+      </button>
 
       <nav className="flex-1 space-y-0.5 p-3" aria-label="Main">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
-            <button
+            <Link
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
+              to={ROUTES[item.id]}
               aria-current={active ? 'page' : undefined}
               className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors ${
                 active
@@ -58,7 +65,7 @@ export function Sidebar() {
             >
               <Icon className={`h-4 w-4 ${active ? 'text-accent' : 'text-ink-3'}`} />
               {item.label}
-            </button>
+            </Link>
           );
         })}
       </nav>
