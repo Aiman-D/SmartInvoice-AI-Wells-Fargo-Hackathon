@@ -1117,12 +1117,17 @@ async def run_batch(use_ai: bool = False, actor: str = "batch", wos: Optional[li
 
 def outcome_rows_from_cases() -> list[dict]:
     """One outcome row per work order from the cases on file (latest case wins), oldest work order first.
-    Works with any number of processed invoices, from one upward."""
+    Works with any number of processed invoices, from one upward. A case still waiting for a person to approve
+    the payment is left out until it is approved."""
     latest: dict[str, dict] = {}
+    held: set[str] = set()
     for case in repo.list_cases():  # newest first
         wf, inf = (case.get("work_order") or {}).get("fields") or {}, (case.get("invoice") or {}).get("fields") or {}
         wo = val(wf.get("wo_number")) or val(inf.get("wo_reference")) or case["id"]
-        if wo in latest:
+        if wo in latest or wo in held:
+            continue
+        if case.get("status") == "pending_approval":  # Authorised but a person has not approved it yet
+            held.add(wo)
             continue
         latest[wo] = {"wo": wo, "description": val(wf.get("description")) or "",
                       "completion_notes": val(inf.get("completion_notes")) or "",
