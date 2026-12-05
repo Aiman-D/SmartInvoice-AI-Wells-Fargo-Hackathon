@@ -117,7 +117,7 @@ The Evaluation page in the UI (and `POST /api/invoices/batch`) compares each pre
 
 ## 11. Limits of this evaluation
 - 20 samples, one vendor, one contract, one layout.
-- Labels made by the team; thresholds (0.85, $1,000, rule weights) are our assumptions.
+- Labels made by the team; thresholds (0.85, $1,000, rule weights) are our assumptions. The two auto-pay values are the defaults; an admin can change them on the Automation dial, and the results above use the defaults.
 - Rules were developed against these same documents.
 - Straight-through is 25% because 15 of the 20 samples are built to be bad. It says nothing about the 80% planning target on a real mix, where most invoices are valid.
 - The optional LLM reader was not part of the headline run, so the figures describe the rules-only system, which is also the offline fallback. Section 12 adds a larger synthetic bench.

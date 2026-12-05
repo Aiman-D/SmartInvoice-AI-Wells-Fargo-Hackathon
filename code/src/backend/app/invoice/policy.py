@@ -25,7 +25,8 @@ CLAUSES: list[dict] = [
      "tags": "match work order completion notes evidence reference supplier location"},
     {"id": "AP-POL-1.2", "doc": DOC_AP, "title": "Straight-through payment limit",
      "text": "An invoice may be paid without a person only if it is Authorised, every validation check passes, "
-             "extraction confidence is at least 85% and the amount is $1,000.00 or less.",
+             "extraction confidence is at least 85% and the amount is $1,000.00 or less. These are the defaults; an "
+             "admin may change them on the Automation dial, up to a $5,000.00 limit, and each change is logged.",
      "tags": "auto pay automatic straight through threshold confidence limit"},
     {"id": "AP-POL-1.3", "doc": DOC_AP, "title": "Approval tiers",
      "text": "Up to $1,000.00: Facilities Manager (auto-eligible). $1,000.01 to $5,000.00: Regional Operations "
