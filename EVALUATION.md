@@ -5,7 +5,7 @@ What was tested, how, and what the numbers do and do not show. Data: the 20 orga
 ## 1. Method
 - **Run.** `python3 scripts/run_uc05_batch.py` inside the Docker image (Tesseract installed), rules only, no LLM. It writes `artifacts/output/outcome.xlsx`, `payment_requests/`, `exception_emails/` and `audit_log.jsonl`. Cases are processed in order WO-101 to WO-120 against a fresh database.
 - **Labels.** Written by the team from the organiser FAQ definitions of the four classes after reading each pair. They are not organiser-provided ground truth. The organiser's own `docs/Data and FAQs/outcome.xlsx` was not used to tune the rules.
-- **Unit and API tests.** 373 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
+- **Unit and API tests.** 383 pytest tests run offline (`python3 -m pytest -q`, or `docker run --rm smartinvoice pytest`). They cover the quantity parser, field extraction on the text PDFs, OCR-noise tolerance with a mocked engine, rule checks, classification precedence, routing, the payment payload, the API (including 415 for bad files, 413 for oversize, role checks on decisions) and the duplicate scenario. LLM calls are mocked or skipped. The scanned PDFs need the Tesseract binary, so scan results come from the Docker run, not from the offline tests.
 
 ## 2. Headline results (20 pairs)
 
@@ -208,7 +208,7 @@ Real-model checks (Groq gpt-oss-120b with Gemini fallback) produced these result
 | Admin asks for overrides and chain verification | `overrides` and `verify_audit` |
 | Review agent returns invented IDs AP-CL-102 and AP-CL-108 | Both IDs dropped by the citation guard |
 
-`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 373 passing tests.
+`code/test/test_invoice_policy.py` covers policy retrieval and citation mapping. `code/test/test_invoice_copilot.py` covers role-scoped Ask AI tools. The full offline suite has 383 passing tests.
 
 ### SmartInvoice MCP server
 The server implements MCP as plain JSON-RPC 2.0 without a new dependency. HTTP uses Streamable HTTP at `POST /api/mcp` with JSON responses and requires a Bearer JWT; the role is taken from the token, and server-side checks refuse tools outside that role even when called directly. Stdio (`python -m app.invoice.mcp_server`) is for a local trusted user and uses `SMARTINVOICE_MCP_ROLE`, defaulting to `user`.
@@ -474,3 +474,23 @@ Fix (`invoice/documents.py`): each scanned page gets a second OCR reading after 
 | 20 organiser samples (10 scans) | baseline | identical classifications, totals and line-item counts |
 
 Applying line removal to every scan was tried first and rejected: it added junk rows on 5 organiser scans and changed two results, so it is a fallback only. Offline tests: `test_invoice_handwritten_ocr.py`.
+
+## 25. Cloud database option and observability
+
+Local SQLite stays the default (offline tests, Docker). With `DATABASE_URL` set, the same image uses Postgres (`app/services/pg.py`): a connection object with the sqlite3 methods the code already calls, translating the few SQLite-only forms (`INSERT OR REPLACE` to `ON CONFLICT ... DO UPDATE` with primary keys learned from the schema, `INSERT OR IGNORE`, `AUTOINCREMENT` with `RETURNING` for `lastrowid`, `BLOB`, `PRAGMA table_info`, `ADD COLUMN IF NOT EXISTS`). No SQL statement in the app was rewritten. BetterAuth switches to the same database in its own `better_auth` schema.
+
+| Check | Result |
+|---|---|
+| Whole suite on SQLite | 382 passed, 1 skipped (the Postgres-only parallel test) |
+| Whole suite on Postgres 16 (`TEST_DATABASE_URL`, one schema per test) | 383 passed |
+| Docker image, no network | 382 passed, 1 skipped; frontend 6 passed |
+| Sign-up, sign-in, wrong password, `/me` on Postgres | 201, 200, 401, 200; BetterAuth user row in `better_auth."user"` |
+| Two replicas, one database | Cases created on replica 1 listed on replica 2; an override on replica 2 created a lesson seen by replica 1; audit chain verified |
+| 16 parallel writers (case ids + audit chain) | 16 unique ids, chain intact; the same test fails with the advisory locks removed |
+| Compose stack (`deploy/cloud`, 2 replicas) | Requests split 11/14 across replicas; Prometheus found both; Grafana dashboard provisioned with 13 panels; `/metrics` 403 through nginx; demo role switch 403 |
+
+Two bugs found by running on Postgres and fixed: `executemany` was missing, and `CREATE TABLE IF NOT EXISTS` races when replicas start together (now one setup at a time under an advisory lock).
+
+Observability: `X-Request-ID` and JSON logs per request (already in place), new metrics `db_query_duration_seconds{backend,op}`, `db_errors_total`, `db_pool_connections{state}` and `db_backend`, and `GET /api/health/ready` (database round trip, pool state, 503 when the database is down). Rate limiting behind the load balancer uses the client IP that nginx appends to `X-Forwarded-For`, only when `TRUST_PROXY_HEADERS` is on; a forged first entry does not change the bucket.
+
+Still per replica: rate-limit counters, the document cache and the job queue.

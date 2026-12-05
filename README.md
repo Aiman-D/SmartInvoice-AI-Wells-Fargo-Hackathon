@@ -275,6 +275,18 @@ Open **http://localhost:8000**, then **Process invoice**, pick a sample (for exa
 
 The 20 sample pairs are read from `docs/Data and FAQs/data.zip`. Without Tesseract installed, the scanned samples go to Need Review with "OCR engine unavailable", so use Docker to reproduce the results.
 
+### Local or cloud database
+**Local (default).** With no `DATABASE_URL`, everything is stored in SQLite inside the container, including BetterAuth's accounts. This is what the offline tests and the Docker run above use.
+
+**Cloud (optional).** Set `DATABASE_URL=postgresql://...` and the same image stores every table in Postgres, including BetterAuth's (in its own `better_auth` schema). A ready stack is in [`deploy/cloud`](deploy/cloud/README.md): Postgres, app replicas behind nginx, Prometheus and Grafana.
+
+```bash
+cd deploy/cloud && cp .env.example .env   # fill in the three secrets
+docker compose up -d --build --scale app=2
+```
+
+To use a managed Postgres (Neon, Supabase, RDS, Cloud SQL), put its URL in `DATABASE_URL`; remote hosts get TLS automatically. To check the whole suite against Postgres: `TEST_DATABASE_URL=postgresql://... python3 -m pytest code/test` (each test gets its own schema).
+
 ### Pages
 | URL | Page |
 |---|---|
@@ -308,7 +320,7 @@ Workspace pages need a sign-in, and each role only sees its own pages. Sign-up a
 | Scale | ThreadPoolExecutor, content-hash cache, Prometheus `/metrics` | Background jobs, no repeat work, monitoring |
 | Sign-up and sign-in | BetterAuth (Node, internal only) | Stores and checks passwords; FastAPI issues the role token |
 | Security | JWT roles, rate limiter, sha256 hash chain, idempotency keys, redaction | Access control, abuse limits, tamper evidence, pay-once |
-| Testing | pytest (offline, LLM mocked), fpdf2 | 373 tests, synthetic bench PDFs |
+| Testing | pytest (offline, LLM mocked), fpdf2 | 383 tests, synthetic bench PDFs |
 | Infra | Docker (multi-stage: Node builds the UI, Python serves it), non-root user | One container on `0.0.0.0:8000` |
 
 ## Security
@@ -364,7 +376,8 @@ The target is about 1,500 invoices a month. A text invoice takes about 0.2 s, an
 - **Jobs:** `POST /api/ops/jobs` runs batches on 4 worker threads with live progress. PDFium is not thread-safe, so it runs under a lock while OCR runs in parallel.
 - **Metrics:** `/metrics` in Prometheus format (requests, latency, cases by route, cache hits, 429s, jobs).
 - **Measured:** a 1,000-invoice bench processed **1,405 invoices/min**, p50 165 ms, p95 200 ms.
-- **Scaling out (not built):** SQLite → Postgres, thread pool → a queue (Redis or SQS) with workers, rate limits and cache → a shared store, then several identical API replicas.
+- **Scaling out:** with `DATABASE_URL` set, the app keeps no state of its own, so several replicas can share one Postgres behind a load balancer (`deploy/cloud`). Advisory locks keep case ids and the audit hash chain unique across replicas, and `/api/health/ready` takes a replica out of rotation if it loses the database. Still per replica: rate-limit counters, the document cache and the batch job queue (next step: Redis or SQS).
+- **Observability:** request ids on every response and JSON log line, Prometheus metrics for HTTP, database latency and errors by backend and operation, and Postgres pool use; Grafana dashboard provisioned in `deploy/cloud`.
 
 ## Human-in-the-loop
 | Case | What happens |
@@ -375,7 +388,7 @@ The target is about 1,500 invoices a month. A text invoice takes about 0.2 s, an
 | Approver acts | Approve, reject or override, with a written note. Maker-checker applies, and every action is audited |
 
 ### Learning from approvers
-The **Agent vs approver** card measures agreement as decided cases with no changed human classification override, divided by decided cases. It also shows how often review-agent recommendations were followed: `approve` counts as followed when the person approves or overrides to Authorised; every other recommendation means do not pay as billed and counts as followed when the person does not approve. The card lists recent overrides and their overruled checks, the checks most often overruled as candidates for rule tuning, and vendor drafts sent and edited. Overrides never change rules automatically; rules change only in a reviewed release.
+The **Agent vs approver** card measures agreement as decided cases with no changed human classification override, divided by decided cases. It also shows how often review-agent recommendations were followed: `approve` counts as followed when the person approves or overrides to Authorised; every other recommendation means do not pay as billed and counts as followed when the person does not approve. The card lists recent overrides and their overruled checks, the checks most often overruled as candidates for rule tuning, and vendor drafts sent and edited. Overrides never change rules automatically; rules change only in a reviewed release. Past decisions can still hold a similar invoice for a person (approver learning, set by an admin on Controls & audit).
 
 After an investigation, a company or admin approver can edit and send the vendor draft; a processor receives 403. It goes to the supplier billing address in the mock mailbox. The case records who sent it and whether it was edited, and a `draft_sent` event naming the approver is added to the hash-chained audit log, whose chain still verifies after sending. The agent itself cannot send email. In the browser check, the approver sent an edited draft to `billing@xyz-corp.example` and overrode Dispute to Authorised with a note. The card showed 0% agreement (0 of 1), recommendations followed 0/1, one draft sent and edited, and the override with its overruled checks.
 
@@ -393,7 +406,7 @@ Full report: [`EVALUATION.md`](EVALUATION.md).
 | Policy grounding and Ask AI | Real-model checks and role restrictions are described in [EVALUATION.md](EVALUATION.md) |
 | Attack it | Five presets caught with AI off; matching completion notes are auto-paid |
 | Hold-out notes written from the FAQ by a second model (4 sets of 60) | Blind sets on first contact, rules only: 66.7% and 56.7%. Now rules only: dev 96.7%, test 91.7%, blind 95.0% and 78.3%; **0** wrongly Authorised on every set. Details in [EVALUATION.md](EVALUATION.md) §19 |
-| Offline tests | 373 passing |
+| Offline tests | 383 passing |
 
 In the app, the **outcome.xlsx** button on the dashboard downloads the filled sheet for every role. It is built fresh from the cases processed so far, one row per work order: one invoice gives one row, none gives just the header. It never processes anything itself. Sample outputs in [`artifacts/output/`](artifacts/output/): `outcome.xlsx`, `payment_requests/`, `exception_emails/`, `audit_log.jsonl`. Demo script: [`artifacts/demo/DEMO.md`](artifacts/demo/DEMO.md).
 
@@ -428,7 +441,7 @@ code/src/backend/app/
 │   └── ops.py            jobs, metrics, insights
 code/src/frontend/src/pages/   InvoiceDashboard, ProcessInvoice, CaseDetail, ExceptionQueue,
                                Integrations, Evaluation, Attack, Scale, AutomationDial, ControlsAudit, VendorReply
-code/test/                     373 offline tests
+code/test/                     383 offline tests
 ```
 
 ## Email notifications
