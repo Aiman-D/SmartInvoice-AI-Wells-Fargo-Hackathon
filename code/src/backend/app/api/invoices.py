@@ -8,7 +8,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.core.security import get_optional_user, require_roles_if_rbac
-from app.invoice import agent, attack, costs, learning, notifications, repository as repo, review_agent, vendor_risk
+from app.invoice import agent, attack, costs, learning, notifications, repository as repo, review_agent, spend, vendor_risk
 from app.invoice.documents import render_page_png
 
 router = APIRouter(prefix="/invoices", tags=["SmartInvoice"])
@@ -191,6 +191,12 @@ def cases(status: Optional[str] = None):
 @router.get("/vendors/risk")
 def vendor_risks():
     return {"vendors": vendor_risk.list_vendor_risks(), "note": vendor_risk.ADVISORY_NOTE}
+
+
+@router.get("/vendors/spend")
+def vendor_spend():
+    """Total vendor spending and the per-vendor split, from the analysed invoices."""
+    return spend.vendor_spend()
 
 
 @router.get("/vendors/{vendor_id}/risk")

@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { invoiceApi } from '../lib/invoiceApi';
 import { ResetDemoButton } from '../components/invoice/ResetDemoButton';
 import { ReasonCell } from '../components/invoice/Verdict';
+import { VendorSpendCard } from '../components/invoice/VendorSpend';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { ErrorBanner } from '../components/ui/States';
@@ -195,6 +196,9 @@ export function ProcessorDashboardPage() {
               </Card>
             </div>
           </div>
+
+          {/* Vendor spending from the analysed invoices; refreshes with the dashboard */}
+          {dash && <VendorSpendCard view="processor" refreshKey={dash} />}
 
           {/* Unified Submissions Table */}
           <Card
