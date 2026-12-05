@@ -1,19 +1,48 @@
-# HACKATHON-PLACEHOLDER: replace this whole file with your own Dockerfile.
-#
-# We build, test and run every repo automatically from a fresh clone, without internet access, before the
-# judges review the finalists. While this placeholder is here, your repo counts as having no Dockerfile.
-#
-# Your Dockerfile must:
-#   1. Start with FROM and a base image for your language (e.g. python:3.12-slim, node:20-slim,
-#      eclipse-temurin:21).
-#   2. COPY only files that are committed to this repo (e.g. code/requirements.txt, code/package.json and
-#      code/package-lock.json). A file that exists only on your laptop breaks the build.
-#   3. Install your test tool inside the image (e.g. pytest in requirements.txt, jest in devDependencies):
-#      we run your tests inside the image, with no internet.
-#   4. EXPOSE the port your app listens on, and start the app on 0.0.0.0 (not 127.0.0.1 or localhost).
-#   5. Start with only the example values in .env.example (never put real secrets in the image).
-# Good practice we look at: run as a non-root USER, add a HEALTHCHECK (e.g. a GET /health route), keep the
-# image small, keep a .dockerignore.
-#
-# Keep the file here at the repo root (or in code/). Check it any time:
-# Actions tab -> Submission self-check -> Run workflow.
+# ==============================================================================
+# Multi-Stage Production Dockerfile for Code"IT"On (Single-Container Full Stack)
+# Stage 1 builds React 18 (Vite + Tailwind) SPA on Node 22.
+# Stage 2 runs Python 3.12 FastAPI + SQLite + pytest, serving both /api/* and SPA on 0.0.0.0:8000.
+# ==============================================================================
+
+FROM node:22-alpine AS frontend-builder
+WORKDIR /build/frontend
+COPY code/src/frontend/package*.json ./
+RUN npm ci --no-audit --no-fund
+COPY code/src/frontend/ ./
+ENV VITE_API_URL=""
+RUN npm run build
+
+FROM python:3.12-slim
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    ENVIRONMENT=production \
+    PYTHONPATH=/app/code/src/backend \
+    STATIC_DIR=/app/static \
+    SQLITE_DB_PATH=/app/data/app.db
+
+# OCR engine for scanned invoices (pytesseract calls the tesseract binary)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY code/src/backend/requirements.txt ./code/src/backend/requirements.txt
+RUN pip install --no-cache-dir -r code/src/backend/requirements.txt
+
+COPY pyproject.toml ./pyproject.toml
+COPY code/src/backend ./code/src/backend
+COPY code/test ./code/test
+COPY docs ./docs
+COPY --from=frontend-builder /build/frontend/dist ./static
+
+# Run as an unprivileged user; only the SQLite data directory is writable
+RUN useradd --system --uid 10001 --no-create-home app \
+    && mkdir -p /app/data && chown -R app:app /app/data
+USER app
+
+EXPOSE 8000
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)" || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
