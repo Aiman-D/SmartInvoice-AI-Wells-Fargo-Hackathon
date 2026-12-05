@@ -15,6 +15,7 @@ import { VendorRiskChip } from '../components/invoice/VendorRisk';
 import { CaseCostCard } from '../components/invoice/CostPanel';
 import { VerdictBanner } from '../components/invoice/Verdict';
 import { AgentGraph } from '../components/invoice/AgentGraph';
+import { PrecedentsCard } from '../components/invoice/LearningCard';
 import { NotifStatusBadge, DeliveryModeBadge, NotificationPreviewPanel, RetryButton, eventLabel } from '../components/invoice/NotificationWidgets';
 import { ClassBadge, StatusBadge, ConfBar, KV, SimpleTable, BackendRequired, useBackendReady, openCase, duplicateOf, pct, fmtTime, CLASSES } from '../components/invoice/shared';
 
@@ -164,6 +165,8 @@ export function CaseDetailPage() {
           <div><div className="font-medium">Action blocked</div><div className="text-xs">{decisionError}</div></div>
         </div>
       )}
+
+      <PrecedentsCard precedents={c.precedents} />
 
       {c.status === 'exception' && (
         <Card title="Ask the vendor" subtitle="One plain question per open check, with a single-use reply link. The case stays held.">

@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { ErrorBanner } from '../components/ui/States';
 import { SimpleTable, BackendRequired, useBackendReady, fmtTime, openCase } from '../components/invoice/shared';
+import { LearningCard } from '../components/invoice/LearningCard';
 
 const short = (h) => (h ? `${String(h).slice(0, 10)}...` : '');
 const asList = (x) => (Array.isArray(x) ? x : x?.entries || x?.items || []);
@@ -76,6 +77,7 @@ export function ControlsAuditPage() {
               <p className="text-xs text-ink-2">Each payment carries an idempotency key (vendor, invoice, amount, WO). A repeat submission returns the original SAP id and never creates a second payment.</p>
             </Card>
           </div>
+          {activeRole !== 'user' && <LearningCard />}
           <Card
             title="Audit chain"
             action={<Button size="xs" onClick={doVerify}><ShieldCheck /> Verify audit chain</Button>}
