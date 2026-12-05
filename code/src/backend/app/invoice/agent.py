@@ -733,6 +733,69 @@ def send_draft(case_id: str, actor: str, subject: str, body: str) -> dict:
 MAX_VENDOR_MESSAGE = 2000
 
 
+# ------------------------------------------------------------------ ask the vendor (one click from Need Review)
+# One plain question per open check, so the vendor knows exactly what to send. Fixed templates, no LLM.
+_VENDOR_QUESTIONS = {
+    "quantity.notes_clarity": "How many safe deposit boxes were maintained and how many dual-custody locks were "
+                              "replaced? Please give each number.",
+    "quantity.count_verifiable": "How many safe deposit boxes were maintained and how many dual-custody locks were "
+                                 "replaced? Please give each number.",
+    "completeness.scan_quality": "Please send a clear copy of the invoice (a text PDF if possible).",
+    "completeness.mandatory": "{reason} Please send a corrected invoice.",
+    "work_order.exists": "Which work order number does this invoice relate to?",
+    "work_order.evidence_doubt": "At which branch was this work done?",
+    "contract.valid": "Under which contract was this work billed?",
+    "duplicate.invoice_number": "This invoice number has been used before. Is this a duplicate, or can you send it "
+                                "with a new invoice number?",
+    "duplicate.prior_submission": "The notes mention an earlier submission. Has this work already been billed?",
+    "security.bank_change": "We never change bank details from an invoice. Our AP team will call you on the number "
+                            "we hold to confirm.",
+    "quantity.sd_box": "{reason} Please send a corrected invoice or explain the difference.",
+    "quantity.lock": "{reason} Please send a corrected invoice or explain the difference.",
+}
+
+
+def vendor_questions(case: dict) -> list[str]:
+    out = []
+    for c in case.get("checks", []):
+        if c["status"] == "PASS" or c["id"] == "security.injection":
+            continue  # never tell a sender which injection text was caught
+        q = _VENDOR_QUESTIONS.get(c["id"], "{reason} Please explain or correct this.").format(reason=c["reason"])
+        if q not in out:
+            out.append(q)
+    return out or ["Please confirm the work done and the amount billed for this invoice."]
+
+
+def ask_vendor(case_id: str, actor: str, base_url: Optional[str] = None) -> dict:
+    """Email the vendor the specific questions for this case with a fresh single-use reply link. The case stays
+    held: nothing is paid or reclassified until a person reviews the reply."""
+    case = repo.get_case(case_id)
+    if not case:
+        raise CaseError(404, f"Case {case_id} not found")
+    if case.get("status") != "exception":
+        raise CaseError(409, f"Case is {case.get('status')}; only held exception cases can ask the vendor.")
+    questions = vendor_questions(case)
+    supplier = (case.get("linked") or {}).get("supplier") or {}
+    to = supplier.get("billing_email") or supplier.get("email") or _email_addr(ref.contacts_for("Vendor Billing Contact")[0])
+    token, expires = repo.create_vendor_token(case_id)
+    url = f"{_base_url(base_url)}/vendor-reply?token={token}"
+    inv_no = val(((case.get("invoice") or {}).get("fields") or {}).get("invoice_number"))
+    subject = f"[{case_id}] Question about invoice {inv_no or ''}".strip()
+    body = ("Hello,\n\nBefore we can process this invoice we need the following:\n\n"
+            + "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
+            + f"\n\nPlease reply here (single use, valid 7 days): {url}\n\nThank you,\nAccounts Payable")
+    mail = repo.add_email(case_id, to, [], subject, body)
+    ask = {"ts": mail["sent_at"], "actor": actor, "mail_id": mail["id"], "to": to, "questions": questions}
+    case.setdefault("vendor_asks", []).append(ask)
+    case["vendor_reply"] = {"url": url, "status": "awaiting", "expires_at": expires}
+    case.setdefault("trace", []).append({"ts": mail["sent_at"], "step": "ask_vendor", "tool": "mailbox.send",
+                                         "status": "ok", "summary": f"{len(questions)} question(s) sent to {to}.",
+                                         "ms": 0})
+    repo.save_case(case)
+    _audit(case_id, actor, "vendor_asked", {"mail_id": mail["id"], "to": to, "questions": len(questions)})
+    return {**ask, "subject": subject, "body": body, "reply_url": url}
+
+
 def _public_issues(case: dict) -> list[str]:
     return [f"{c['name']}: {c['reason']}" for c in case.get("checks", []) if c["status"] != "PASS"]
 
