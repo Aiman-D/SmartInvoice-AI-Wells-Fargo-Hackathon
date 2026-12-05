@@ -1,13 +1,11 @@
 import React, { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import { ROUTES } from './config/routes';
 import { useApp } from './context/AppContext';
 import { FEATURES } from './config/features';
-import { pageMeta } from './config/navigation';
-import { AppShell } from './components/layout/AppShell';
+import { Sidebar } from './components/layout/Sidebar';
+import { Topbar } from './components/layout/Topbar';
 import { ToastContainer } from './components/ui/ToastContainer';
-import { pageTransition } from './components/ui/motion';
 import { AiChatDrawer } from './components/features/AiChatDrawer';
 import { AuthModal } from './components/features/AuthModal';
 import { ProcessorDashboardPage } from './pages/ProcessorDashboardPage';
@@ -55,8 +53,7 @@ const PUBLIC_PATHS = ['/', '/login', '/signup'];
 
 export default function App() {
   const { activeTab, domainConfig, user, activeRole, roleConfig, authReady } = useApp();
-  const location = useLocation();
-  const { pathname } = location;
+  const { pathname } = useLocation();
   const isPublic = PUBLIC_PATHS.includes(pathname);
   const mustLogin = FEATURES.AUTH && FEATURES.REQUIRE_LOGIN && !user;
 
@@ -64,16 +61,16 @@ export default function App() {
     if (isPublic) {
       document.title = 'SmartInvoice AI — Intelligent Invoice Validation & Payment Automation';
     } else if (domainConfig?.appName) {
-      document.title = `${pageMeta(activeTab).label} · ${domainConfig.appName}`;
+      document.title = `${domainConfig.appName} · ${roleConfig.portalTitle}`;
     }
-  }, [domainConfig?.appName, roleConfig.portalTitle, isPublic, activeTab]);
+  }, [domainConfig?.appName, roleConfig.portalTitle, isPublic]);
 
   if (isPublic) {
     return (
-      <MotionConfig reducedMotion="user">
+      <>
         <LandingPage />
         <ToastContainer />
-      </MotionConfig>
+      </>
     );
   }
 
@@ -85,18 +82,18 @@ export default function App() {
   }
 
   return (
-    <MotionConfig reducedMotion="user">
-      <AppShell>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={pathname} {...pageTransition}>
-            <Routes location={location}>
-              {Object.entries(PAGES).map(([tab, Page]) => (
-                <Route key={tab} path={ROUTES[tab]} element={<Page key={pathname} />} />
-              ))}
-            </Routes>
-          </motion.div>
-        </AnimatePresence>
-      </AppShell>
+    <div className="flex min-h-screen bg-canvas text-ink">
+      <Sidebar />
+      <div className="flex flex-1 flex-col min-w-0">
+        <Topbar />
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-8 md:py-8">
+          <Routes>
+            {Object.entries(PAGES).map(([tab, Page]) => (
+              <Route key={tab} path={ROUTES[tab]} element={<Page key={pathname} />} />
+            ))}
+          </Routes>
+        </main>
+      </div>
       {FEATURES.AI_COPILOT && (
         <AiChatDrawer
           contextSummary={`Role: ${activeRole}, Active view: ${activeTab}, Domain: ${domainConfig.domainLabel}`}
@@ -104,6 +101,6 @@ export default function App() {
       )}
       {FEATURES.AUTH && <AuthModal />}
       <ToastContainer />
-    </MotionConfig>
+    </div>
   );
 }
