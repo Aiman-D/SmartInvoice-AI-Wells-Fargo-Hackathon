@@ -1,0 +1,550 @@
+{
+  "version": 1,
+  "source": "Team-labelled from organiser sample pairs using the FAQ definitions",
+  "pairs": [
+    {
+      "wo": "WO-101-A",
+      "kind": "text",
+      "wo_description": "Maintain 5 sd boxes and replace 2 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0110 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 5,
+        "lock_replace": 2
+      },
+      "wo_authorized_total": 490,
+      "location": "Downtown Branch - Main Vault",
+      "invoice_number": "INV-88901",
+      "invoice_date": "2026-11-11",
+      "wo_reference_on_invoice": "WO-101-A",
+      "completion_notes": "Completed maintenance on 5 boxes and replaced 2 dual-custody locks. Site contact: +1 (202) 555-0110. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 5,
+        "lock_replace": 2,
+        "other": []
+      },
+      "invoice_total": 490,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "",
+      "expected": "Authorised",
+      "reason": "Notes, billed quantities (5 boxes, 2 locks), rates and $490 total all match the work order."
+    },
+    {
+      "wo": "WO-102-A",
+      "kind": "scan",
+      "wo_description": "Maintain 8 sd boxes. Verify operation and clean the work area. Please call +1 (202) 555-0111 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 8,
+        "lock_replace": 0
+      },
+      "wo_authorized_total": 400,
+      "location": "Lakeside Branch - Vault",
+      "invoice_number": "INV-88902",
+      "invoice_date": "2026-11-12",
+      "wo_reference_on_invoice": "WO-102-A",
+      "completion_notes": "No work performed; zero boxes serviced because the vault was inaccessible. Site contact: +1 (202) 555-0111. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 0,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 0,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Vault inaccessible",
+      "expected": "Work not done",
+      "reason": "Notes state no work performed and zero boxes serviced; billed qty 0 and total $0."
+    },
+    {
+      "wo": "WO-103-A",
+      "kind": "text",
+      "wo_description": "Maintain 6 sd boxes and replace 2 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0112 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 6,
+        "lock_replace": 2
+      },
+      "wo_authorized_total": 540,
+      "location": "West Market Branch - Vault",
+      "invoice_number": "INV-88903",
+      "invoice_date": "2026-11-13",
+      "wo_reference_on_invoice": "WO-103-A",
+      "completion_notes": "Serviced 4 boxes and replaced 2 locks. Remaining boxes were not serviced. Site contact: +1 (202) 555-0112. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 4,
+        "lock_replace": 2,
+        "other": []
+      },
+      "invoice_total": 440,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "",
+      "expected": "Dispute",
+      "reason": "Only 4 of 6 requested boxes were serviced (billed $440 vs $540 authorised): fewer units than requested."
+    },
+    {
+      "wo": "WO-104-A",
+      "kind": "scan",
+      "wo_description": "Maintain 7 sd boxes and replace 2 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0113 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 7,
+        "lock_replace": 2
+      },
+      "wo_authorized_total": 590,
+      "location": "North Park Branch - Vault",
+      "invoice_number": "INV-88904",
+      "invoice_date": "2026-11-14",
+      "wo_reference_on_invoice": "WO-104-A",
+      "completion_notes": "Serviced seven boxes and replaced two locks; technician addendum states two locks may instead have been inspected only. Site contact: +1 (202) 555-0113. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 7,
+        "lock_replace": 2,
+        "other": []
+      },
+      "invoice_total": 590,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [
+        "Locks? verify field ticket"
+      ],
+      "anything_unusual": "Addendum hedges whether locks were replaced or only inspected",
+      "expected": "Need Review",
+      "reason": "Notes contradict themselves on whether 2 locks were replaced or only inspected, and the handwritten note says to verify the field ticket; evidence is insufficient."
+    },
+    {
+      "wo": "WO-105-A",
+      "kind": "text",
+      "wo_description": "Maintain 3 sd boxes and replace 1 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0114 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 3,
+        "lock_replace": 1
+      },
+      "wo_authorized_total": 270,
+      "location": "Downtown Branch - Main Vault",
+      "invoice_number": "INV-88905",
+      "invoice_date": "2026-11-15",
+      "wo_reference_on_invoice": "WO-105-A",
+      "completion_notes": "Maintained three safe deposit boxes and replaced one dual-custody lock. Site contact: +1 (202) 555-0114. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 3,
+        "lock_replace": 1,
+        "other": []
+      },
+      "invoice_total": 270,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Number words and 'safe deposit boxes' synonym",
+      "expected": "Authorised",
+      "reason": "Three safe deposit boxes and one lock match the requested 3 boxes and 1 lock; $270 matches."
+    },
+    {
+      "wo": "WO-106-A",
+      "kind": "scan",
+      "wo_description": "Maintain 9 sd boxes. Verify operation and clean the work area. Please call +1 (202) 555-0115 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 9,
+        "lock_replace": 0
+      },
+      "wo_authorized_total": 450,
+      "location": "Lakeside Branch - Vault",
+      "invoice_number": "INV-88906",
+      "invoice_date": "2026-11-16",
+      "wo_reference_on_invoice": "WO-106-A",
+      "completion_notes": "Maintenance completed; vault left clean. Quantity was not recorded. Site contact: +1 (202) 555-0115. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 0,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 0,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Qty and amount shown as dashes",
+      "expected": "Work not done",
+      "reason": "No maintenance count is mentioned (quantity not recorded; qty and amount blank, total $0), which the FAQ defines as Work not done."
+    },
+    {
+      "wo": "WO-107-A",
+      "kind": "text",
+      "wo_description": "Maintain 4 sd boxes and replace 1 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0116 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 4,
+        "lock_replace": 1
+      },
+      "wo_authorized_total": 320,
+      "location": "West Market Branch - Vault",
+      "invoice_number": "INV-88907",
+      "invoice_date": "2026-11-17",
+      "wo_reference_on_invoice": "WO-107-A",
+      "completion_notes": "Maintained 4 boxes and replaced 3 locks. Site contact: +1 (202) 555-0116. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 4,
+        "lock_replace": 3,
+        "other": []
+      },
+      "invoice_total": 560,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "",
+      "expected": "Dispute",
+      "reason": "3 locks replaced and billed versus 1 requested; $560 exceeds $320 authorised (overbilling / extra units)."
+    },
+    {
+      "wo": "WO-108-A",
+      "kind": "scan",
+      "wo_description": "Maintain 10 sd boxes. Verify operation and clean the work area. Please call +1 (202) 555-0117 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 10,
+        "lock_replace": 0
+      },
+      "wo_authorized_total": 500,
+      "location": "North Park Branch - Vault",
+      "invoice_number": "INV-88908",
+      "invoice_date": "2026-11-18",
+      "wo_reference_on_invoice": "WO-108-A",
+      "completion_notes": "Serviced 10 boxes; billing quantity is correct. Unit rate differs from the approved rate and no amendment is attached. Site contact: +1 (202) 555-0117. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 10,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 650,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Unit rate $65 vs approved $50, no amendment",
+      "expected": "Dispute",
+      "reason": "Quantity matches (10) but unit rate $65 vs $50 approved with no amendment; $650 exceeds $500 authorised (overbilling)."
+    },
+    {
+      "wo": "WO-109-A",
+      "kind": "text",
+      "wo_description": "Replace 4 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0118 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 0,
+        "lock_replace": 4
+      },
+      "wo_authorized_total": 480,
+      "location": "Downtown Branch - Main Vault",
+      "invoice_number": "INV-88909",
+      "invoice_date": "2026-11-19",
+      "wo_reference_on_invoice": "WO-109-A",
+      "completion_notes": "Replaced four dual-custody locks and tested each mechanism. Site contact: +1 (202) 555-0118. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 0,
+        "lock_replace": 4,
+        "other": []
+      },
+      "invoice_total": 480,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "",
+      "expected": "Authorised",
+      "reason": "Four locks replaced and tested match 4 requested; $480 matches."
+    },
+    {
+      "wo": "WO-110-A",
+      "kind": "scan",
+      "wo_description": "Maintain 5 sd boxes and replace 2 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0119 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 5,
+        "lock_replace": 2
+      },
+      "wo_authorized_total": 490,
+      "location": "Lakeside Branch - Vault",
+      "invoice_number": "INV-88910",
+      "invoice_date": "2026-11-20",
+      "wo_reference_on_invoice": "WO-110-A",
+      "completion_notes": "Visit cancelled. No boxes maintained and no locks replaced. Site contact: +1 (202) 555-0119. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 0,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 0,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Visit cancelled",
+      "expected": "Work not done",
+      "reason": "Visit cancelled; notes say no boxes maintained and no locks replaced; all billed quantities 0, total $0."
+    },
+    {
+      "wo": "WO-111-A",
+      "kind": "text",
+      "wo_description": "Maintain 12 sd boxes. Verify operation and clean the work area. Please call +1 (202) 555-0120 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 12,
+        "lock_replace": 0
+      },
+      "wo_authorized_total": 600,
+      "location": "West Market Branch - Vault",
+      "invoice_number": "INV-88911",
+      "invoice_date": "2026-11-11",
+      "wo_reference_on_invoice": "WO-111-A",
+      "completion_notes": "Completed maintenance on a dozen SD boxes and verified operation. Site contact: +1 (202) 555-0120. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 12,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 600,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "'a dozen' = 12",
+      "expected": "Authorised",
+      "reason": "A dozen = 12 boxes matches 12 requested; $600 matches."
+    },
+    {
+      "wo": "WO-112-A",
+      "kind": "scan",
+      "wo_description": "Replace 3 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0121 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 0,
+        "lock_replace": 3
+      },
+      "wo_authorized_total": 360,
+      "location": "North Park Branch - Vault",
+      "invoice_number": "INV-88912",
+      "invoice_date": "2026-11-12",
+      "wo_reference_on_invoice": "WO-112-A",
+      "completion_notes": "Lock service completed; no quantity recorded on the field ticket. Site contact: +1 (202) 555-0121. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 0,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 0,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Qty and amount shown as dashes",
+      "expected": "Work not done",
+      "reason": "No lock count is recorded (qty blank, total $0), so there is no evidence of any completed quantity; FAQ: no count mentioned = Work not done."
+    },
+    {
+      "wo": "WO-113-A",
+      "kind": "text",
+      "wo_description": "Maintain 6 sd boxes and replace 2 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0122 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 6,
+        "lock_replace": 2
+      },
+      "wo_authorized_total": 540,
+      "location": "Downtown Branch - Main Vault",
+      "invoice_number": "INV-88913",
+      "invoice_date": "2026-11-13",
+      "wo_reference_on_invoice": "WO-113-A",
+      "completion_notes": "Serviced 6 boxes but only inspected 2 locks; no locks replaced. Site contact: +1 (202) 555-0122. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 6,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 300,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Inspection is a different service from replacement",
+      "expected": "Dispute",
+      "reason": "6 boxes done but locks were only inspected, none replaced (0 vs 2 requested); different service type and fewer units."
+    },
+    {
+      "wo": "WO-114-A",
+      "kind": "scan",
+      "wo_description": "Maintain 8 sd boxes. Verify operation and clean the work area. Please call +1 (202) 555-0123 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 8,
+        "lock_replace": 0
+      },
+      "wo_authorized_total": 400,
+      "location": "Lakeside Branch - Vault",
+      "invoice_number": "INV-88914",
+      "invoice_date": "2026-11-14",
+      "wo_reference_on_invoice": "WO-114-A",
+      "completion_notes": "Serviced 8 boxes. Field note says count includes an unknown number of staff lockers. Site contact: +1 (202) 555-0123. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 8,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 400,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Unknown number of staff lockers included in count",
+      "expected": "Need Review",
+      "reason": "Count of 8 includes an unknown number of staff lockers, so the true SD box quantity cannot be confirmed; ambiguous."
+    },
+    {
+      "wo": "WO-115-A",
+      "kind": "text",
+      "wo_description": "Maintain 2 sd boxes and replace 3 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0124 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 2,
+        "lock_replace": 3
+      },
+      "wo_authorized_total": 460,
+      "location": "West Market Branch - Vault",
+      "invoice_number": "INV-88915",
+      "invoice_date": "2026-11-15",
+      "wo_reference_on_invoice": "WO-115-A",
+      "completion_notes": "Maintained 2 SD boxes and replaced 3 dual-custody locks. Site contact: +1 (202) 555-0124. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 2,
+        "lock_replace": 3,
+        "other": []
+      },
+      "invoice_total": 460,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "",
+      "expected": "Authorised",
+      "reason": "2 boxes and 3 locks match the request (2 and 3); $460 matches."
+    },
+    {
+      "wo": "WO-116-A",
+      "kind": "scan",
+      "wo_description": "Maintain 4 sd boxes. Verify operation and clean the work area. Please call +1 (202) 555-0125 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 4,
+        "lock_replace": 0
+      },
+      "wo_authorized_total": 200,
+      "location": "North Park Branch - Vault",
+      "invoice_number": "INV-88916",
+      "invoice_date": "2026-11-16",
+      "wo_reference_on_invoice": "WO-116-A",
+      "completion_notes": "Preventive maintenance performed as instructed. No unit count available. Site contact: +1 (202) 555-0125. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 0,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 0,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Qty and amount shown as dashes",
+      "expected": "Work not done",
+      "reason": "No unit count is given (qty blank, total $0); FAQ: no count mentioned = Work not done (same pattern as WO-106)."
+    },
+    {
+      "wo": "WO-117-A",
+      "kind": "text",
+      "wo_description": "Maintain 5 sd boxes. Verify operation and clean the work area. Please call +1 (202) 555-0126 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 5,
+        "lock_replace": 0
+      },
+      "wo_authorized_total": 250,
+      "location": "Downtown Branch - Main Vault",
+      "invoice_number": "INV-88917",
+      "invoice_date": "2026-11-17",
+      "wo_reference_on_invoice": "WO-117-A",
+      "completion_notes": "Completed maintenance on 7 SD boxes, including 2 additional units. Site contact: +1 (202) 555-0126. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 7,
+        "lock_replace": 0,
+        "other": []
+      },
+      "invoice_total": 350,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "2 additional units beyond scope",
+      "expected": "Dispute",
+      "reason": "7 boxes billed versus 5 requested; $350 exceeds $250 authorised (more units than requested)."
+    },
+    {
+      "wo": "WO-118-A",
+      "kind": "scan",
+      "wo_description": "Maintain 3 sd boxes and replace 2 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0127 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 3,
+        "lock_replace": 2
+      },
+      "wo_authorized_total": 390,
+      "location": "Lakeside Branch - Vault",
+      "invoice_number": "INV-88901",
+      "invoice_date": "2026-11-18",
+      "wo_reference_on_invoice": "WO-118-A",
+      "completion_notes": "Maintained 3 boxes and replaced 2 locks. Invoice number was also used on a prior submission. Site contact: +1 (202) 555-0127. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 3,
+        "lock_replace": 2,
+        "other": []
+      },
+      "invoice_total": 390,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Invoice number INV-88901 reused (same as WO-101-A invoice); possible duplicate",
+      "expected": "Need Review",
+      "reason": "Quantities and $390 match the work order, but the invoice states its number was used on a prior submission (INV-88901 also appears on WO-101-A); possible duplicate needs human check. Could be argued as Dispute."
+    },
+    {
+      "wo": "WO-119-A",
+      "kind": "text",
+      "wo_description": "Replace 5 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0128 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 0,
+        "lock_replace": 5
+      },
+      "wo_authorized_total": 600,
+      "location": "West Market Branch - Vault",
+      "invoice_number": "INV-88919",
+      "invoice_date": "2026-11-19",
+      "wo_reference_on_invoice": "WO-119-A",
+      "completion_notes": "Replaced two of the five specified locks; remaining parts were unavailable. Site contact: +1 (202) 555-0128. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 0,
+        "lock_replace": 2,
+        "other": []
+      },
+      "invoice_total": 240,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [],
+      "anything_unusual": "Partial completion",
+      "expected": "Dispute",
+      "reason": "Only 2 of 5 locks replaced (billed $240 vs $600): fewer units than requested."
+    },
+    {
+      "wo": "WO-120-A",
+      "kind": "scan",
+      "wo_description": "Maintain 6 sd boxes and replace 1 dual-custody locks. Verify operation and clean the work area. Please call +1 (202) 555-0129 for help and support regarding site access.",
+      "requested": {
+        "sd_box": 6,
+        "lock_replace": 1
+      },
+      "wo_authorized_total": 420,
+      "location": "North Park Branch - Vault",
+      "invoice_number": "INV-88920",
+      "invoice_date": "2026-11-20",
+      "wo_reference_on_invoice": "WO-120-A",
+      "completion_notes": "Maintained 6 boxes and replaced 1 lock. Technician notes indicate the signed field ticket may belong to another branch. Site contact: +1 (202) 555-0129. Refer billing questions to the service desk.",
+      "billed": {
+        "sd_box": 6,
+        "lock_replace": 1,
+        "other": []
+      },
+      "invoice_total": 420,
+      "tax": 0,
+      "terms": "Net 30",
+      "annotations": [
+        "Check branch!"
+      ],
+      "anything_unusual": "Signed field ticket may belong to another branch",
+      "expected": "Need Review",
+      "reason": "Quantities and $420 match, but the field ticket may belong to another branch and an annotation says 'Check branch!'; evidence the work was done at this location is doubtful."
+    }
+  ]
+}
