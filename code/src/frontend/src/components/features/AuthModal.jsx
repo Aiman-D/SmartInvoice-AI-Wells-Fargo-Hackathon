@@ -1,0 +1,175 @@
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, User, Building2, Shield } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { api } from '../../lib/api';
+import { Modal } from '../ui/Modal';
+import { Button } from '../ui/Button';
+
+export function AuthModal({ forceOpen = false }) {
+  const {
+    authModalOpen,
+    setAuthModalOpen,
+    authPrefillEmail,
+    setUser,
+    switchDemoRole,
+    health,
+    mockMode,
+    addToast,
+    domainConfig,
+  } = useApp();
+  const [mode, setMode] = useState('login');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('company@demo.dev');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (authPrefillEmail) {
+      setEmail(authPrefillEmail);
+      setPassword('');
+      setMode('login');
+      setError('');
+    }
+  }, [authPrefillEmail, authModalOpen]);
+
+  const isOpen = forceOpen || authModalOpen;
+  const allowQuickSwitch = mockMode || health.allowDemoRoleSwitch;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const res =
+        mode === 'login'
+          ? await api.login({ email, password, mockMode })
+          : await api.register({ name, email, password, mockMode });
+      setUser(res.user);
+      setAuthModalOpen(false);
+      setPassword('');
+      addToast(`Signed in as ${res.user.name} (${res.user.role})`, 'success');
+    } catch (err) {
+      setError(err.message || 'Authentication failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const quickRole = async (targetRole) => {
+    if (!allowQuickSwitch) {
+      setEmail(`${targetRole}@demo.dev`);
+      setPassword('');
+      setMode('login');
+      setError('Enter the password for this account (demo-switch is disabled in production).');
+      return;
+    }
+    setLoading(true);
+    try {
+      await switchDemoRole(targetRole);
+      setAuthModalOpen(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const inputClass = 'field';
+
+  return (
+    <Modal
+      open={isOpen}
+      onClose={forceOpen ? undefined : () => setAuthModalOpen(false)}
+      title={mode === 'login' ? `Sign in to ${domainConfig.appName}` : 'Create an account'}
+      subtitle={
+        allowQuickSwitch
+          ? 'Use a demo persona or your email and password'
+          : 'Email and password required'
+      }
+      maxWidth="max-w-md"
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-2">
+          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('user')}>
+            <User className="h-3.5 w-3.5 text-info" /> User
+          </Button>
+          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('company')}>
+            <Building2 className="h-3.5 w-3.5 text-accent" /> Company
+          </Button>
+          <Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => quickRole('admin')}>
+            <Shield className="h-3.5 w-3.5 text-danger" /> Admin
+          </Button>
+        </div>
+
+        <div className="relative text-center text-2xs text-ink-3">
+          <span className="bg-surface px-2">sign in with email & password</span>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          {mode === 'register' && (
+            <>
+              <div>
+                <label className="label">Full name</label>
+                <input
+                  required
+                  className={inputClass}
+                  placeholder="Alex Rivera"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+              <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
+                New accounts start with standard access. An administrator can change your role.
+              </p>
+            </>
+          )}
+          <div>
+            <label className="label">Email</label>
+            <input
+              type="email"
+              required
+              className={inputClass}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="label">Password</label>
+            <input
+              type="password"
+              required
+              placeholder="Enter password"
+              className={inputClass}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+
+          {error && (
+            <p className="rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-xs text-danger">
+              {error}
+            </p>
+          )}
+
+          <Button type="submit" className="w-full" loading={loading}>
+            <ShieldCheck className="h-4 w-4" />
+            {mode === 'login' ? 'Sign in' : 'Create account'}
+          </Button>
+        </form>
+
+        <p className="text-center text-xs text-ink-3">
+          {mode === 'login' ? "Don't have an account? " : 'Already registered? '}
+          <button
+            type="button"
+            onClick={() => {
+              setMode(mode === 'login' ? 'register' : 'login');
+              setError('');
+            }}
+            className="font-medium text-accent hover:text-accent-hover"
+          >
+            {mode === 'login' ? 'Create one' : 'Sign in'}
+          </button>
+        </p>
+      </div>
+    </Modal>
+  );
+}

@@ -26,23 +26,33 @@ _NUM = (
 _BOX = r"(?:boxes|box)\b"
 _LOCK = r"locks?\b"
 _CLAIM = re.compile(
-    rf"\b(?P<num>{_NUM})\s+(?:of\s+the\s+(?P<tot>{_NUM})\s+)?"
+    rf"\b(?P<num>{_NUM})\s+(?:of\s+(?:the\s+)?(?P<tot>{_NUM})\s+)?"
     rf"(?:[a-z-]+\s+){{0,3}}?(?P<noun>{_BOX}|{_LOCK})",
     re.I,
 )
 _VERBS = [
-    ("replaced", re.compile(r"\b(?:replac\w*|install\w*|swapp?\w*)", re.I)),
+    ("replaced", re.compile(r"\b(?:replac\w*|install\w*|swapp?\w*|changed\s+out)", re.I)),
     ("inspected", re.compile(r"\b(?:inspect\w*|check(?:ed)?|examin\w*)", re.I)),
-    ("maintained", re.compile(r"\b(?:maint\w*|servic\w*|complet\w*|cleaned|lubricat\w*|perform\w*)", re.I)),
+    ("maintained", re.compile(r"\b(?:maint\w*|servic\w*|cleaned|lubricat\w*|oiled|PM\b)", re.I)),
+    # generic "it got done": counts as the service the work order asks for (box maintained, lock replaced)
+    ("done", re.compile(r"\b(?:done|finished|complet\w*|perform\w*|wrapped\s+up|ok\b)", re.I)),
 ]
+# Service each asset is bought for; a bare count with a generic or no verb means this service was done.
+_DEFAULT_ACTION = {"sd_box": "maintained", "lock": "replaced"}
 _HEDGE = re.compile(
-    r"\b(?:may|might|possibly|perhaps|probably|unclear|unsure|not sure|unknown|"
-    r"instead|addendum states|could have)\b", re.I)
+    r"\b(?:may|might|maybe|possibly|perhaps|probably|unclear|unsure|not sure|unknown|"
+    r"instead|addendum states|could have|approx\w*|around|roughly|i think|i believe|several|"
+    r"lost track|forgot|or so|most of|check (?:w/|with)|"
+    r"see attach\w*|per attach\w*|refer to (?:the )?(?:log|logbook|attachment))\b|"
+    r"\b\d+\s+or\s+\d+\b|\b(?:[1-9]\d?)\s*%|\?", re.I)
+_UNITS_ONLY = re.compile(r"\b\d+\s+units?\s+(?:total|in all)\b", re.I)
+_CLAIMS_ALL = re.compile(r"\b(?:100\s*%|fully|all)\s+(?:complete\w*|done|finished)\b|\bjob\s+(?:is\s+)?(?:complete|done)\b", re.I)
+_STILL_OPEN = re.compile(r"\b(?:still\s+need|return\s+(?:next\s+\w+\s+)?to\s+finish|remaining\b.*\b(?:next|later|tomorrow))", re.I)
 _NO_WORK = re.compile(
     r"\bno\s+work\b|\bwork\s+(?:was\s+)?not\s+(?:performed|completed|done)\b|"
     r"\bnot\s+performed\b|\bunable\s+to\s+(?:access|complete|perform|enter|service)\b|"
     r"\b(?:could|can)\s?not\s+(?:access|enter|complete)\b|\bsite\s+(?:was\s+)?closed\b|"
-    r"\bvisit\s+(?:was\s+)?cancel\w*|\binaccessible\b|\bnothing\s+(?:was\s+)?(?:done|performed)\b",
+    r"\bvisit\s+(?:was\s+)?cancel\w*|\binaccessible\b|\bnothing\s+(?:was\s+)?(?:actually\s+)?(?:done|performed)\b",
     re.I)
 _NO_COUNT = re.compile(
     r"\bno\s+(?:unit\s+)?(?:count|quantity)\b|\b(?:quantity|count)\s+(?:was\s+)?not\s+(?:recorded|available|provided)\b|"
@@ -60,6 +70,84 @@ _BOILERPLATE = [
     re.compile(r"\b(?:access|service)\s+desk:?", re.I),
     re.compile(r"\+?\d?\s*\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4}"),
 ]
+
+
+# ---------------------------------------------------------------- technician shorthand -> plain words
+# Field notes say "SDB", "DC lock", "sd x4", "boxes 101-104" or list boxes one by one. These rewrite such
+# forms into the plain phrasing the claim parser reads ("4 boxes", "2 locks"). Deterministic and testable.
+_TYPOS = {"untis": "units", "unts": "units", "lcks": "locks", "lck": "lock", "rplaced": "replaced",
+          "repalced": "replaced", "replcaed": "replaced", "maintaned": "maintained", "mantained": "maintained",
+          "servcied": "serviced", "serivced": "serviced", "boxs": "boxes", "bxes": "boxes", "lokcs": "locks"}
+_BOX_WORDS = r"(?:safe\s+deposit\s+box(?:es)?|deposit\s+box(?:es)?|sd\s*b(?:ox(?:es)?|s)?|sd\s+box(?:es)?|box(?:es)?)"
+_LOCK_WORDS = r"(?:dual[\s-]*custody\s+lock(?:s)?|dc\s+lock(?:s)?|lock(?:s)?)"
+
+
+def _count_ids(spec: str) -> int:
+    """'101-104, 107 and 110-111' -> 7 (ranges count inclusively, single ids count once)."""
+    n = 0
+    for a, b in re.findall(r"#?(\d+)(?:\s*(?:-|to|through)\s*#?(\d+))?", spec):
+        n += (int(b) - int(a) + 1) if b and 0 < int(b) - int(a) < 60 else 1
+    return n
+
+
+def normalise_notes(text: str) -> str:
+    t = re.sub(r"[\u2013\u2014]", "-", text or "")
+    t = re.sub(r"[A-Za-z]+", lambda m: _TYPOS.get(m.group(0).lower(), m.group(0)), t)
+    t = re.sub(r"\bSDB\s+units?\b|\bSD\s+units?\b|\bsafe\s+deposit\s+box\s+units?\b", "boxes", t, flags=re.I)
+    t = re.sub(r"\bSDBs?\b", "boxes", t, flags=re.I)
+    t = re.sub(r"\bDC\s+(?=lock)", "dual-custody ", t, flags=re.I)
+    t = re.sub(r"\b(?:DC|lk)\s+lock", "lock", t, flags=re.I)
+    # "sd x4", "x4 sd", "lk x1", "locks x2"
+    t = re.sub(r"\b(?:sd|boxes|box)\s*[x\u00d7]\s*(\d+)\b", r"\1 boxes", t, flags=re.I)
+    t = re.sub(r"\b(?:lk|lks|locks?|dc)\s*[x\u00d7]\s*(\d+)\b", r"\1 locks", t, flags=re.I)
+    t = re.sub(r"\b[x\u00d7]\s*(\d+)\s+(?:sd|boxes|box)\b", r"\1 boxes", t, flags=re.I)
+    # ranges: "boxes 101-104", "units 12-15 and 21-24", "boxes 101-106 inclusive"
+    rng = r"#?\d+\s*(?:-|to|through)\s*#?\d+"
+    t = re.sub(rf"\b(?:boxes|units|box)\s+(?:#\s*)?((?:{rng})(?:\s*(?:,|and|&)\s*(?:{rng}))*)(?:\s+inclusive)?",
+               lambda m: f"{_count_ids(m.group(1))} boxes", t, flags=re.I)
+    t = _enumerated(t)
+    # "all five boxes" -> "five boxes" (the count is stated; 'all' alone stays a count from the work order)
+    t = re.sub(r"\ball\s+(?=(?:" + "|".join(w for w in WORD_NUMBERS if " " not in w) + r"|\d+)\b)", "", t, flags=re.I)
+    return t
+
+
+_ITEM = re.compile(r"\b(?P<kind>box(?:es)?|lock(?:s)?)\s*#?\s*(?P<id>\d{1,4})\b(?!\s*(?:boxes|locks|units))", re.I)
+_SKIP = re.compile(r"\b(?:skipp\w*|not\s+done|could\s?n[o']t|unable|no\s+access|no\s+key|left|broken|failed|pending|"
+                   r"deferred|postponed|rescheduled|customer\s+present|occupied)\b", re.I)
+_UNSURE = re.compile(r"\?|\bmaybe\b|\bcheck\b|\bunsure\b|\bnot\s+sure\b", re.I)
+
+
+def _enumerated(t: str) -> str:
+    """Box-by-box notes ('Box 201 ok, box 204 ok, box 209 oiled') -> one count per asset.
+    Items whose own segment says skipped/broken are not counted; unsure items make the note hedged."""
+    hits = list(_ITEM.finditer(t))
+    out = t
+    for kind in ("box", "lock"):
+        mine = [m for m in hits if m["kind"].lower().startswith(kind)]
+        # also "#1 & #2" right after a lock/box word: "Dual-custody lock #1 & #2 swapped"
+        if len(mine) < 2:
+            m2 = re.search(rf"\b{kind}(?:s|es)?\s*#\s*\d+(?:\s*(?:,|&|and)\s*#\s*\d+)+", t, re.I)
+            if m2:
+                n = len(re.findall(r"#\s*\d+", m2.group(0)))
+                out = out.replace(m2.group(0), f"{n} {kind}{'es' if kind == 'box' else 's'}")
+            continue
+        done, unsure, ids = 0, False, set()
+        for i, m in enumerate(mine):
+            end = mine[i + 1].start() if i + 1 < len(mine) else len(t)
+            seg = t[m.end():end]
+            seg = re.split(r"(?<=[.;])\s+(?=[A-Z])", seg)[0]
+            if m["id"] in ids:
+                continue
+            ids.add(m["id"])
+            if _UNSURE.search(seg):
+                unsure = True
+            elif not _SKIP.search(seg):
+                done += 1
+        span = t[mine[0].start():mine[-1].end()]
+        noun = "boxes" if kind == "box" else "locks"
+        phrase = f"{done} {noun} completed" + (" (some items unclear?)" if unsure else "")
+        out = out.replace(span, phrase, 1)
+    return out
 
 
 def strip_boilerplate(text: str) -> str:
@@ -101,7 +189,7 @@ def _empty() -> dict:
 def parse_quantities(text: str) -> dict:
     """Return per-asset quantities, flags and notes for a note / description."""
     raw = text or ""
-    clean = strip_boilerplate(raw)
+    clean = strip_boilerplate(normalise_notes(raw))
     notes: list[str] = []
     flags = {"no_work": False, "partial": False, "ambiguous": False,
              "contradiction": False, "extra_units": False,
@@ -125,6 +213,12 @@ def parse_quantities(text: str) -> dict:
     if _OUT_OF_SCOPE.search(clean):
         flags["ambiguous"] = True
         notes.append("Notes mention out-of-scope assets or another branch")
+    if _UNITS_ONLY.search(clean) and not re.search(r"\b(?:boxes|box|locks?)\b", clean, re.I):
+        flags["ambiguous"] = True
+        notes.append("Notes give a unit total without saying boxes or locks")
+    if _CLAIMS_ALL.search(clean) and _STILL_OPEN.search(clean):
+        flags["contradiction"] = flags["ambiguous"] = True
+        notes.append("Notes say the job is complete but also that work remains")
     if _EXTRA.search(clean):
         flags["extra_units"] = True
         notes.append("Notes mention additional units beyond the stated count")
@@ -140,7 +234,9 @@ def parse_quantities(text: str) -> dict:
         if _PARTIAL.search(sentence):
             flags["partial"] = True
         carried: str | None = None
-        for clause in re.split(r"\s+(?:and|but)\s+", sentence, flags=re.I):
+        # "(2 boxes occupied)" explains a shortfall and is not a count; "(3 boxes serviced)" is a count.
+        claim_text = re.sub(r"\(([^)]*)\)", lambda m: m.group(1) if _verb_in(m.group(1), after=0) else " ", sentence)
+        for clause in re.split(r"\s+(?:and|but|plus|also)\s+|,\s+|\s+&\s+", claim_text, flags=re.I):
             own = _verb_in(clause, before=len(clause))
             if own:
                 carried = own
@@ -148,7 +244,11 @@ def parse_quantities(text: str) -> dict:
                 noun = "sd_box" if re.match(_BOX, m["noun"], re.I) else "lock"
                 qty = _to_int(m["num"])
                 total = _to_int(m["tot"]) if m["tot"] else None
-                action = _verb_in(clause, before=m.start(), after=m.end()) or carried
+                after = _verb_in(clause[m.end():m.end() + 30], after=0)
+                action = after if after and after != "done" else (
+                    _verb_in(clause, before=m.start(), after=m.end()) or carried)
+                if action in (None, "done"):
+                    action = _DEFAULT_ACTION[noun]
                 if noun == "lock" and action == "maintained":
                     action = "inspected"  # lock servicing is not lock replacement
                 if noun == "sd_box" and action == "inspected":

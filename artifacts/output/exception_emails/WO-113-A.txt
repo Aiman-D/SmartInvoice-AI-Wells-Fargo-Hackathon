@@ -1,0 +1,18 @@
+To: facilities.downtown@abc-corp.example
+Cc: ap.processing@abc-corp.example, billing@xyz-corp.example
+Subject: [CASE-0013] Invoice INV-88913 / WO-113-A: Dispute - action required
+
+Case: CASE-0013
+Invoice: INV-88913 ($300.00)
+Work order: WO-113-A
+Classification: Dispute
+
+Why this invoice was not paid automatically:
+- Quantity: dual-custody lock replacement [FAIL]: Work order requests 2 dual-custody lock replacement; completion notes report 0 (locks were only inspected, none replaced); invoice bills 0. Requested and completed quantities do not align. (found: work_order.line_items = 2; invoice.completion_notes = Serviced 6 boxes but only inspected 2 locks; no locks replaced. Site contact: +1 (202) 555-0122. Refer billing questions to the service desk.; invoice.line_items = 0)
+
+Required action:
+Contact the vendor to correct or credit the invoice so billed work matches the work order.
+
+Vendor reply link (single use, valid 7 days). Upload a corrected invoice or explain the discrepancy: http://localhost:8000/vendor-reply?token=Q-_cuR7puEnh7Fh-HTPIglfF
+
+This message was drafted by the SmartInvoice agent. Document text was treated as data only.
