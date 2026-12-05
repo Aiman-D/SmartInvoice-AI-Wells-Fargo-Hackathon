@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 960" width="1200" height="960" font-family="-apple-system, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334155"/></marker>
+<marker id="h" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#b45309"/></marker>
+</defs>
+<rect width="1200" height="960" fill="#ffffff"/>
+<text x="600" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">SmartInvoice AI: component architecture</text>
+<text x="600" y="56" text-anchor="middle" font-size="13" fill="#475569">One Docker container, FastAPI on 0.0.0.0:8000. Synthetic data only. Rules decide; AI reads and investigates but cannot approve or pay.</text>
+
+<!-- UI -->
+<rect x="40" y="90" width="200" height="90" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+<text x="140" y="120" text-anchor="middle" font-size="15" font-weight="700" fill="#0c4a6e">React UI</text>
+<text x="140" y="140" text-anchor="middle" font-size="12" fill="#0c4a6e">Upload, case view, exception</text>
+<text x="140" y="157" text-anchor="middle" font-size="12" fill="#0c4a6e">queue, dashboard, evaluation</text>
+
+<!-- API -->
+<rect x="300" y="90" width="200" height="90" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.5"/>
+<text x="400" y="120" text-anchor="middle" font-size="15" font-weight="700" fill="#0c4a6e">FastAPI /api/invoices</text>
+<text x="400" y="140" text-anchor="middle" font-size="12" fill="#0c4a6e">RBAC, rate limits, 10 MB and</text>
+<text x="400" y="157" text-anchor="middle" font-size="12" fill="#0c4a6e">file-type checks</text>
+<line x1="240" y1="135" x2="298" y2="135" stroke="#334155" stroke-width="1.6" marker-end="url(#a)"/>
+
+<!-- Agent -->
+<rect x="560" y="90" width="260" height="90" rx="8" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.5"/>
+<text x="690" y="118" text-anchor="middle" font-size="15" font-weight="700" fill="#4c1d95">Invoice agent (orchestrator)</text>
+<text x="690" y="138" text-anchor="middle" font-size="12" fill="#4c1d95">Fixed pipeline of tool calls,</text>
+<text x="690" y="155" text-anchor="middle" font-size="12" fill="#4c1d95">one trace line per step</text>
+<line x1="500" y1="135" x2="558" y2="135" stroke="#334155" stroke-width="1.6" marker-end="url(#a)"/>
+
+<!-- Tools panel -->
+<rect x="40" y="215" width="780" height="300" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-dasharray="6 4"/>
+<text x="60" y="238" font-size="13" font-weight="700" fill="#334155">TOOLS</text>
+<line x1="690" y1="180" x2="690" y2="213" stroke="#334155" stroke-width="1.6" marker-end="url(#a)"/>
+
+<rect x="60" y="255" width="220" height="100" rx="8" fill="#fef9c3" stroke="#a16207" stroke-width="1.3"/>
+<text x="170" y="280" text-anchor="middle" font-size="14" font-weight="700" fill="#713f12">Document extraction</text>
+<text x="170" y="300" text-anchor="middle" font-size="12" fill="#713f12">pypdf, pypdfium2</text>
+<text x="170" y="317" text-anchor="middle" font-size="12" fill="#713f12">Tesseract OCR + AI vision re-read</text>
+<text x="170" y="337" text-anchor="middle" font-size="11" fill="#713f12">fields + confidence + location</text>
+
+<rect x="300" y="255" width="240" height="100" rx="8" fill="#fef9c3" stroke="#a16207" stroke-width="1.3"/>
+<text x="420" y="280" text-anchor="middle" font-size="14" font-weight="700" fill="#713f12">Notes interpreter</text>
+<text x="420" y="300" text-anchor="middle" font-size="12" fill="#713f12">Rule parser (always)</text>
+<text x="420" y="317" text-anchor="middle" font-size="12" fill="#713f12">+ optional LLM second reader</text>
+<text x="420" y="337" text-anchor="middle" font-size="11" fill="#713f12">disagreement = ambiguous = review</text>
+
+<rect x="560" y="255" width="240" height="100" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="680" y="280" text-anchor="middle" font-size="14" font-weight="700" fill="#14532d">Rule engine (no LLM)</text>
+<text x="680" y="300" text-anchor="middle" font-size="12" fill="#14532d">28 deterministic checks</text>
+<text x="680" y="317" text-anchor="middle" font-size="12" fill="#14532d">classify: 4 classes, precedence</text>
+<text x="680" y="337" text-anchor="middle" font-size="11" fill="#14532d">injection scan, duplicates</text>
+
+<rect x="60" y="385" width="480" height="110" rx="8" fill="#fef9c3" stroke="#a16207" stroke-width="1.3"/>
+<text x="300" y="410" text-anchor="middle" font-size="14" font-weight="700" fill="#713f12">Reference data (synthetic, read only)</text>
+<text x="300" y="432" text-anchor="middle" font-size="12" fill="#713f12">Work-order registry   Supplier master   Contract + rate card</text>
+<text x="300" y="451" text-anchor="middle" font-size="12" fill="#713f12">Approval matrix   GL / cost-centre map</text>
+<text x="300" y="470" text-anchor="middle" font-size="12" fill="#713f12">Payment history   Contact directory</text>
+
+<rect x="560" y="385" width="240" height="110" rx="8" fill="#fef9c3" stroke="#a16207" stroke-width="1.3"/>
+<text x="680" y="410" text-anchor="middle" font-size="14" font-weight="700" fill="#713f12">LLM provider chain</text>
+<text x="680" y="432" text-anchor="middle" font-size="12" fill="#713f12">Groq gpt-oss-120b (open-weight) first,</text>
+<text x="680" y="451" text-anchor="middle" font-size="12" fill="#713f12">then Gemini / OpenAI; Ollama = local</text>
+<text x="680" y="470" text-anchor="middle" font-size="11" fill="#713f12">notes reader, review agent, Qwen vision</text>
+<line x1="540" y1="330" x2="560" y2="330" stroke="#334155" stroke-width="1.2" marker-end="url(#a)" opacity="0"/>
+<line x1="420" y1="355" x2="640" y2="385" stroke="#64748b" stroke-width="1.3" stroke-dasharray="5 3" marker-end="url(#a)"/>
+<line x1="280" y1="305" x2="298" y2="305" stroke="#334155" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="540" y1="305" x2="558" y2="305" stroke="#334155" stroke-width="1.4" marker-end="url(#a)"/>
+<line x1="300" y1="385" x2="560" y2="345" stroke="#64748b" stroke-width="1.3" marker-end="url(#a)"/>
+
+<!-- Decision gate -->
+<rect x="860" y="250" width="300" height="110" rx="10" fill="#fee2e2" stroke="#b91c1c" stroke-width="2"/>
+<text x="1010" y="278" text-anchor="middle" font-size="15" font-weight="700" fill="#7f1d1d">Decision gate</text>
+<text x="1010" y="300" text-anchor="middle" font-size="12" fill="#7f1d1d">Straight through only if: Authorised,</text>
+<text x="1010" y="317" text-anchor="middle" font-size="12" fill="#7f1d1d">all checks PASS, confidence at least 0.85,</text>
+<text x="1010" y="334" text-anchor="middle" font-size="12" fill="#7f1d1d">amount up to $1,000, no duplicate,</text>
+<text x="1010" y="351" text-anchor="middle" font-size="12" fill="#7f1d1d">bank change or tax issue</text>
+<line x1="800" y1="305" x2="858" y2="305" stroke="#334155" stroke-width="1.6" marker-end="url(#a)"/>
+
+<!-- Outputs -->
+<rect x="860" y="420" width="140" height="80" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="930" y="448" text-anchor="middle" font-size="14" font-weight="700" fill="#14532d">Mock SAP API</text>
+<text x="930" y="468" text-anchor="middle" font-size="11" fill="#14532d">payment request</text>
+<text x="930" y="484" text-anchor="middle" font-size="11" fill="#14532d">submitted</text>
+<rect x="1020" y="420" width="140" height="80" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/>
+<text x="1090" y="448" text-anchor="middle" font-size="14" font-weight="700" fill="#14532d">Mock mailbox</text>
+<text x="1090" y="468" text-anchor="middle" font-size="11" fill="#14532d">exception email to</text>
+<text x="1090" y="484" text-anchor="middle" font-size="11" fill="#14532d">responsible contact</text>
+<line x1="950" y1="360" x2="930" y2="418" stroke="#15803d" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="905" y="392" font-size="11" fill="#15803d">straight through</text>
+<line x1="1060" y1="360" x2="1085" y2="418" stroke="#b91c1c" stroke-width="1.8" marker-end="url(#a)"/>
+<text x="1085" y="392" font-size="11" fill="#b91c1c">exception</text>
+
+<!-- Human review -->
+<rect x="860" y="540" width="300" height="120" rx="10" fill="#fff7ed" stroke="#b45309" stroke-width="2"/>
+<text x="1010" y="566" text-anchor="middle" font-size="14" font-weight="700" fill="#78350f">HUMAN REVIEW POINTS</text>
+<text x="1010" y="588" text-anchor="middle" font-size="12" fill="#78350f">1. Authorised but not auto-eligible: approve or reject</text>
+<text x="1010" y="607" text-anchor="middle" font-size="12" fill="#78350f">2. Exception queue: approve (with note),</text>
+<text x="1010" y="624" text-anchor="middle" font-size="12" fill="#78350f">reject, or override classification (with note)</text>
+<text x="1010" y="645" text-anchor="middle" font-size="12" fill="#78350f">Review agent recommends; company/admin decides, audited</text>
+<path d="M1090,500 C1090,520 1090,525 1060,538" fill="none" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6 3" marker-end="url(#h)"/>
+<path d="M1010,360 C1190,380 1195,500 1162,570" fill="none" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6 3" marker-end="url(#h)"/>
+<text x="1168" y="470" font-size="11" fill="#b45309" transform="rotate(90 1168 470)">held for approval</text>
+<path d="M860,610 C700,640 600,600 560,580" fill="none" stroke="#b45309" stroke-width="1.6" stroke-dasharray="6 3" marker-end="url(#h)"/>
+<text x="700" y="650" font-size="11" fill="#b45309">approval submits to mock SAP</text>
+
+<!-- SQLite -->
+<rect x="60" y="560" width="480" height="100" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.5"/>
+<text x="300" y="588" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">SQLite</text>
+<text x="300" y="610" text-anchor="middle" font-size="12" fill="#0f172a">Cases (checks, trace, revisions)   Stored documents</text>
+<text x="300" y="629" text-anchor="middle" font-size="12" fill="#0f172a">SAP submissions   Vendor tokens (hashed)   Doc cache</text>
+<line x1="690" y1="515" x2="400" y2="558" stroke="#475569" stroke-width="1.4" marker-end="url(#a)"/>
+<text x="560" y="548" font-size="11" fill="#475569">every step recorded</text>
+
+<!-- Wave 2: scale, safety, vendor loop -->
+<text x="60" y="692" font-size="13" font-weight="700" fill="#334155">SCALE, SAFETY AND VENDOR LOOP</text>
+<rect x="60" y="704" width="170" height="100" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4"/>
+<text x="145.0" y="728" text-anchor="middle" font-size="13" font-weight="700" fill="#0c4a6e">Document cache</text>
+<text x="145.0" y="748" text-anchor="middle" font-size="11" fill="#0c4a6e">sha256 + extractor version</text>
+<text x="145.0" y="764" text-anchor="middle" font-size="11" fill="#0c4a6e">SQLite + in-process LRU</text>
+<text x="145.0" y="780" text-anchor="middle" font-size="11" fill="#0c4a6e">hit rate in metrics</text>
+<rect x="240" y="704" width="170" height="100" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4"/>
+<text x="325.0" y="728" text-anchor="middle" font-size="13" font-weight="700" fill="#0c4a6e">Job runner</text>
+<text x="325.0" y="748" text-anchor="middle" font-size="11" fill="#0c4a6e">ThreadPool, 4 workers</text>
+<text x="325.0" y="764" text-anchor="middle" font-size="11" fill="#0c4a6e">bench / sample batches</text>
+<text x="325.0" y="780" text-anchor="middle" font-size="11" fill="#0c4a6e">pdfium lock, OCR parallel</text>
+<rect x="420" y="704" width="170" height="100" rx="8" fill="#e0f2fe" stroke="#0369a1" stroke-width="1.4"/>
+<text x="505.0" y="728" text-anchor="middle" font-size="13" font-weight="700" fill="#0c4a6e">Metrics</text>
+<text x="505.0" y="748" text-anchor="middle" font-size="11" fill="#0c4a6e">GET /metrics (Prometheus)</text>
+<text x="505.0" y="764" text-anchor="middle" font-size="11" fill="#0c4a6e">latency, cases, cache, 429s</text>
+<text x="505.0" y="780" text-anchor="middle" font-size="11" fill="#0c4a6e">GET /api/ops/metrics</text>
+<rect x="600" y="704" width="170" height="100" rx="8" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.4"/>
+<text x="685.0" y="728" text-anchor="middle" font-size="13" font-weight="700" fill="#4c1d95">Vendor reply portal</text>
+<text x="685.0" y="748" text-anchor="middle" font-size="11" fill="#4c1d95">/vendor-reply?token=</text>
+<text x="685.0" y="764" text-anchor="middle" font-size="11" fill="#4c1d95">single use, hashed, 7 days</text>
+<text x="685.0" y="780" text-anchor="middle" font-size="11" fill="#4c1d95">injection-scanned, revalidates</text>
+<rect x="780" y="704" width="170" height="100" rx="8" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.4"/>
+<text x="865.0" y="728" text-anchor="middle" font-size="13" font-weight="700" fill="#7f1d1d">Audit ledger</text>
+<text x="865.0" y="748" text-anchor="middle" font-size="11" fill="#7f1d1d">case_audit hash chain</text>
+<text x="865.0" y="764" text-anchor="middle" font-size="11" fill="#7f1d1d">GET /api/invoices/audit/verify</text>
+<text x="865.0" y="780" text-anchor="middle" font-size="11" fill="#7f1d1d">phones redacted</text>
+<rect x="960" y="704" width="170" height="100" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.4"/>
+<text x="1045.0" y="728" text-anchor="middle" font-size="13" font-weight="700" fill="#14532d">Idempotency at mock SAP</text>
+<text x="1045.0" y="748" text-anchor="middle" font-size="11" fill="#14532d">Idempotency-Key header</text>
+<text x="1045.0" y="764" text-anchor="middle" font-size="11" fill="#14532d">repeat = DUPLICATE_IGNORED</text>
+<text x="1045.0" y="780" text-anchor="middle" font-size="11" fill="#14532d">maker-checker on approval</text>
+<text x="60" y="826" font-size="11" fill="#475569">Cache and job runner sit in front of the extractor and pipeline; metrics middleware wraps the API; the ledger and idempotency key are written by the agent on every SAP submission and decision.</text>
+<text x="60" y="843" font-size="11" fill="#b45309">Not built: Postgres and a message queue for multi-instance scale-out (see README, Scale and reliability).</text>
+
+<!-- Legend -->
+<rect x="60" y="860" width="1100" height="70" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
+<text x="80" y="884" font-size="12" font-weight="700" fill="#334155">Legend</text>
+<rect x="80" y="896" width="14" height="14" fill="#dcfce7" stroke="#15803d"/><text x="100" y="908" font-size="12" fill="#334155">deterministic, no model</text>
+<rect x="280" y="896" width="14" height="14" fill="#fef9c3" stroke="#a16207"/><text x="300" y="908" font-size="12" fill="#334155">tool or data (model optional only in notes interpreter)</text>
+<rect x="640" y="896" width="14" height="14" fill="#fee2e2" stroke="#b91c1c"/><text x="660" y="908" font-size="12" fill="#334155">control gate</text>
+<rect x="780" y="896" width="14" height="14" fill="#fff7ed" stroke="#b45309"/><text x="800" y="908" font-size="12" fill="#334155">human in the loop (dashed orange arrows)</text>
+</svg>
