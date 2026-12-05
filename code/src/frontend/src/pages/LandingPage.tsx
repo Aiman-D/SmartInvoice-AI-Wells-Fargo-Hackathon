@@ -1,20 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowRight, Shield } from 'lucide-react';
+import { useReducedMotion } from 'framer-motion';
+import { ArrowRight } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { invoiceApi } from '../lib/invoiceApi';
-import { WaterRippleCanvas } from '../components/landing/WaterRippleCanvas';
-import { Navbar, type AuthMode, type NavSection } from '../components/landing/Navbar';
-import { PhonePreview, type LandingTelemetry } from '../components/landing/PhonePreview';
-import { TrustIndicators } from '../components/landing/TrustIndicators';
+import { Navbar, NAV_LINKS, type AuthMode, type NavSection } from '../components/landing/Navbar';
+import { LivePreview, type LandingTelemetry } from '../components/landing/LivePreview';
+import { Controls, HowItWorks, Outcomes, ResultsRow } from '../components/landing/LandingSections';
 import { AuthModal } from '../components/landing/AuthModal';
-
-const SECTION_ORDER: Record<NavSection, number> = {
-  overview: 0,
-  capabilities: 1,
-  security: 2,
-};
 
 export const LandingPage: React.FC = () => {
   const prefersReducedMotion = useReducedMotion();
@@ -23,13 +16,7 @@ export const LandingPage: React.FC = () => {
   const navigate = useNavigate();
   const authModalOpen = pathname === '/login' || pathname === '/signup';
   const authMode: AuthMode = pathname === '/signup' ? 'register' : 'login';
-  const [highlightedStage, setHighlightedStage] = useState<number | undefined>(undefined);
   const [activeSection, setActiveSection] = useState<NavSection>('overview');
-  const [flipState, setFlipState] = useState<{
-    section: NavSection;
-    dir: 1 | -1;
-    count: number;
-  } | null>(null);
 
   const [telemetryData, setTelemetryData] = useState<{
     loading: boolean;
@@ -98,7 +85,7 @@ export const LandingPage: React.FC = () => {
   // Keep top navbar indicator synced cleanly when scrolling manually
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return;
-    const ids: NavSection[] = ['overview', 'capabilities', 'security'];
+    const ids: NavSection[] = NAV_LINKS.map((l) => l.id);
     const elements = ids
       .map((id) => document.getElementById(id))
       .filter((el): el is HTMLElement => el !== null);
@@ -137,151 +124,81 @@ export const LandingPage: React.FC = () => {
     navigate(mode === 'register' ? '/signup' : '/login');
   };
 
-  const handleNavigateSection = (section: NavSection) => {
-    const prevIdx = SECTION_ORDER[activeSection];
-    const nextIdx = SECTION_ORDER[section];
-    const dir: 1 | -1 = nextIdx >= prevIdx ? 1 : -1;
-
+  const goToSection = (section: NavSection) => {
     setActiveSection(section);
-    setFlipState((prev) => ({
-      section,
-      dir,
-      count: (prev?.count ?? 0) + 1,
-    }));
-
-    const el = document.querySelector(`#${section}`);
-    if (el) {
-      el.scrollIntoView({
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
-        block: 'start',
-      });
-    }
+    document.getElementById(section)?.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
   };
-
-  const handleExploreHowItWorks = () => {
-    setHighlightedStage(1);
-    handleNavigateSection('capabilities');
-  };
-
-  const overviewFlipKey =
-    flipState?.section === 'overview' ? `ov-${flipState.count}` : 'ov-static';
-  const overviewDir = flipState?.dir ?? -1;
 
   return (
-    <div className="theme-midnight relative flex min-h-screen flex-col overflow-x-hidden text-ink">
-      {/* Signature Light Water Ripple Canvas */}
-      <WaterRippleCanvas />
+    <div className="flex min-h-screen flex-col bg-canvas text-ink">
+      <Navbar onOpenAuth={openAuth} activeSection={activeSection} onNavigateSection={goToSection} />
 
-      {/* Minimal Top Navigation */}
-      <Navbar
-        onOpenAuth={openAuth}
-        activeSection={activeSection}
-        onNavigateSection={handleNavigateSection}
-      />
-
-      {/* Main Content */}
-      <main className="relative z-10 flex-1">
-        {/* Editorial Hero Section */}
-        <section
-          id="overview"
-          style={{ perspective: 1400 }}
-          className="mx-auto w-full max-w-6xl px-5 pb-12 pt-10 sm:px-8 md:pt-14 lg:pb-16 lg:pt-16"
-        >
-          <motion.div
-            key={overviewFlipKey}
-            initial={
-              !prefersReducedMotion && flipState?.section === 'overview'
-                ? {
-                    opacity: 0.75,
-                    rotateY: overviewDir * 6,
-                    x: overviewDir * 14,
-                    transformPerspective: 1400,
-                  }
-                : false
-            }
-            animate={{ opacity: 1, rotateY: 0, x: 0 }}
-            transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-            style={{
-              transformOrigin: overviewDir > 0 ? 'left center' : 'right center',
-              transformStyle: 'preserve-3d',
-            }}
-            className="flex flex-col items-center justify-between gap-12 lg:flex-row lg:gap-16"
-          >
-            {/* Left Editorial Column */}
-            <motion.div
-              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-              className="max-w-xl text-center lg:text-left"
-            >
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-ink-3">
-                Invoice Validation &amp; Payment Control
-              </p>
-
-              <h1 className="font-editorial mt-4 text-[38px] font-normal leading-[1.08] tracking-[-0.02em] text-ink sm:text-[50px] lg:text-[56px]">
-                Intelligent Invoice Validation.{' '}
-                <span className="italic text-ink-2">Payments You Can Trust.</span>
+      <main className="mx-auto w-full max-w-6xl flex-1 space-y-14 px-4 py-10 md:px-8 md:py-12">
+        <section id="overview" aria-labelledby="overview-title" className="scroll-mt-20 space-y-8">
+          <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="pt-2">
+              <div className="eyebrow mb-2">Accounts payable · Invoice validation</div>
+              <h1 id="overview-title" className="text-3xl font-semibold tracking-tight text-ink md:text-4xl">
+                Pay the invoices the evidence supports. Send the rest to a person.
               </h1>
-
-              <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-ink-2 sm:text-base mx-auto lg:mx-0">
-                Automate invoice processing with evidence-backed AI, deterministic validation, and
-                human-controlled payment decisions.
+              <p className="mt-4 max-w-2xl text-base text-ink-2">
+                SmartInvoice AI checks each vendor invoice for bank facilities work, such as safe-deposit box servicing
+                and lock replacement, against its work order. Safe invoices get a SAP payment request. Everything else
+                goes to the right person with the evidence attached.
               </p>
-
-              {/* Clean Pill CTAs */}
-              <div className="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center lg:justify-start">
-                <motion.button
+              <ul className="mt-5 grid max-w-2xl gap-2 text-sm text-ink-2 sm:grid-cols-3">
+                <li className="border-l-2 border-accent pl-3">
+                  <span className="font-medium text-ink">AI reads.</span> Scans, notes and reworded lines.
+                </li>
+                <li className="border-l-2 border-accent pl-3">
+                  <span className="font-medium text-ink">Rules decide.</span> 28 checks, one of four outcomes.
+                </li>
+                <li className="border-l-2 border-accent pl-3">
+                  <span className="font-medium text-ink">People approve.</span> Every exception and large amount.
+                </li>
+              </ul>
+              <div className="mt-7 flex flex-wrap items-center gap-2">
+                <button
                   type="button"
-                  whileHover={prefersReducedMotion ? undefined : { y: -1.5 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
                   onClick={() => (user ? enterWorkspace() : openAuth('login'))}
-                  className="group inline-flex w-full items-center justify-center gap-2 rounded-full bg-navy-900 px-6 py-3 text-[13px] font-medium text-white shadow-raised transition-colors hover:bg-navy-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:w-auto"
+                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-accent bg-accent px-4 text-sm font-medium text-white transition-colors hover:border-accent-hover hover:bg-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:ring-offset-1"
                 >
-                  <span>{user ? 'Open Workspace' : 'Access Platform'}</span>
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
-                </motion.button>
-
-                <motion.button
+                  {user ? 'Open workspace' : 'Sign in'} <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                <button
                   type="button"
-                  whileHover={prefersReducedMotion ? undefined : { y: -1.5 }}
-                  whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
-                  onClick={handleExploreHowItWorks}
-                  className="inline-flex w-full items-center justify-center rounded-full border border-line-strong bg-surface/90 px-5 py-3 text-[13px] font-medium text-ink-2 backdrop-blur-sm transition-colors hover:border-ink/30 hover:bg-surface hover:text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 sm:w-auto"
+                  onClick={() => goToSection('how')}
+                  className="inline-flex h-10 items-center justify-center rounded-md border border-line-strong bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:ring-offset-1"
                 >
-                  Explore How It Works
-                </motion.button>
+                  See how it works
+                </button>
               </div>
-
-              <p className="mt-6 text-[11px] text-ink-3">
-                Move or click across the canvas to ripple the surface.
-              </p>
-            </motion.div>
-
-            {/* Right Smartphone-Inspired Preview */}
-            <div className="w-full max-w-[380px] shrink-0 lg:w-auto">
-              <PhonePreview activeStageIndex={highlightedStage} telemetry={telemetry} />
+              {!user && (
+                <p className="mt-3 text-xs text-ink-3">
+                  Demo accounts for each role are on the sign-in screen.
+                </p>
+              )}
             </div>
-          </motion.div>
+            <LivePreview telemetry={telemetry} />
+          </div>
+          <ResultsRow />
         </section>
 
-        {/* Three Product Principles & Security Assurance */}
-        <TrustIndicators flipState={flipState} telemetry={telemetry} />
+        <HowItWorks />
+        <Outcomes />
+        <Controls telemetry={telemetry} />
       </main>
 
-      {/* Minimal Security-Focused Footer */}
-      <footer className="relative z-10 border-t border-line bg-surface/70 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-5 py-5 text-center sm:flex-row sm:px-8 sm:text-left">
-          <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-            <Shield className="h-3.5 w-3.5 text-accent" />
-            <span>SmartInvoice AI</span>
-          </div>
-          <p className="text-[11px] text-ink-3">
-            Deterministic validation · Rule-based payment authorization · Explainable audit trails
-          </p>
+      <footer className="border-t border-line bg-surface">
+        <div className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-4 text-xs text-ink-3 sm:flex-row sm:items-center sm:justify-between md:px-8">
+          <span className="font-medium text-ink">SmartInvoice AI</span>
+          <span>Code&apos;IT&apos;On 2026 · Use case UC05 · Team T21 · Synthetic data only</span>
         </div>
       </footer>
 
-      {/* Floating Frosted-Glass Authentication Modal */}
       <AuthModal
         open={authModalOpen}
         initialMode={authMode}
