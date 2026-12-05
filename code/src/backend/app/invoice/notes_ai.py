@@ -1,7 +1,12 @@
 """Completion-notes analysis: deterministic rules always run; an LLM may act as a second reader.
 
-The LLM can never loosen a decision. If it disagrees with the rules we keep the rules' numbers and
-mark the notes ambiguous, which forces human review. Any LLM problem silently falls back to rules only.
+The LLM can never loosen a decision on its own:
+  - if both readers found a count and they differ, the rules' numbers are kept and the case goes to review;
+  - if the rules found no count, the LLM's count is used only when that exact number is written in the notes
+    (verified fill). The rules then still require it to match the work order AND the invoice, so an invented
+    number cannot get an invoice paid;
+  - if the rules found nothing and the LLM reads "no work done", that is used (it can only stop a payment).
+Any LLM problem silently falls back to rules only.
 """
 from __future__ import annotations
 
@@ -13,7 +18,7 @@ from app.core.config import settings
 from app.services import ai_service
 from app.services.guardrails import inspect_and_sanitize
 
-from .quantities import parse_quantities
+from .quantities import WORD_NUMBERS, parse_quantities, strip_boilerplate
 
 logger = logging.getLogger(__name__)
 LLM_TIMEOUT_SECONDS = 20
@@ -48,19 +53,36 @@ def _norm_side(d: Any) -> dict:
     except (TypeError, ValueError):
         qty = None
     action = d.get("action")
-    action = str(action).lower() if action else None
+    action = _ACTIONS.get(str(action).lower().strip(), str(action).lower()) if action else None
     if action == "none" and not qty:
         qty = qty or 0
     return {"qty": qty, "action": action}
 
 
-def _same(a: dict, b: dict) -> bool:
-    """Compare the facts that matter: how many units and what was done to them."""
+_ACTIONS = {"maintained": "maintained", "maintenance": "maintained", "serviced": "maintained", "service": "maintained",
+            "replaced": "replaced", "replacement": "replaced", "swapped": "replaced", "installed": "replaced",
+            "inspected": "inspected", "checked": "inspected", "none": "none"}
+_DEFAULT_ACTION = {"sd_box": "maintained", "lock": "replaced"}
+
+
+def _literal(qty: int, text: str) -> bool:
+    """Is this count actually written in the notes (digits or an English number word)?"""
+    import re
+    t = (text or "").lower()
+    if re.search(rf"(?<!\d)(?<!\d\.){qty}(?!\d|\.\d)", t):  # "repl 2." counts, "2.5" and "12" do not
+        return True
+    return any(n == qty and re.search(rf"\b{re.escape(w)}\b", t) for w, n in WORD_NUMBERS.items() if w != "no")
+
+
+def _same(a: dict, b: dict, key: str) -> bool:
+    """Compare the facts that matter: how many units and what was done to them. A count with no action
+    means the service the work order buys (box maintained, lock replaced), as the rules read it."""
     a, b = _norm_side(a), _norm_side(b)
     qa, qb = a["qty"] or 0, b["qty"] or 0
     if qa == 0 and qb == 0:
         return True
-    return qa == qb and a["action"] == b["action"]
+    act = lambda x: x["action"] if x["action"] in ("maintained", "replaced", "inspected") else _DEFAULT_ACTION[key]  # noqa: E731
+    return qa == qb and act(a) == act(b)
 
 
 async def _ask_llm(wo_desc: str, notes_text: str) -> Optional[dict]:
@@ -83,6 +105,33 @@ async def _ask_llm(wo_desc: str, notes_text: str) -> Optional[dict]:
         return None
 
 
+def _verified_fill(rules: dict, flags: dict, llm: dict, text: str) -> tuple[dict, dict, list]:
+    """Use the LLM's reading only where the rules found nothing, and only for numbers written in the notes."""
+    rules, flags, filled = {**rules}, dict(flags), []
+    if llm.get("ambiguous") or llm.get("contradiction") or flags.get("ambiguous"):
+        return rules, flags, filled
+    nothing = all(rules[k].get("qty") is None for k in ("sd_box", "lock"))
+    for key in ("sd_box", "lock"):
+        side = _norm_side(llm.get(key))
+        qty = side["qty"]
+        if rules[key].get("qty") is not None or qty is None:
+            continue
+        if qty == 0 and llm.get("no_work") and nothing:
+            rules[key] = {"qty": 0, "action": "none", "evidence": "AI reader: no work done", "confidence": 0.8}
+        elif qty > 0 and _literal(qty, text):
+            action = side["action"] if side["action"] in ("maintained", "replaced", "inspected") else _DEFAULT_ACTION[key]
+            rules[key] = {"qty": qty, "action": action, "evidence": f"AI reader: {qty} (written in the notes)",
+                          "confidence": 0.8}
+        else:
+            continue
+        filled.append(f"{key.replace('_', ' ')} {qty}")
+    if llm.get("no_work") and nothing and not any(rules[k].get("qty") for k in ("sd_box", "lock")):
+        flags["no_work"] = True
+    if any(rules[k].get("qty") is not None for k in ("sd_box", "lock")):
+        flags["count_missing"] = False
+    return rules, flags, filled
+
+
 async def analyse_notes(wo_desc: str, notes_text: str, use_ai: bool = True) -> dict:
     """Return the case-JSON ``notes_analysis`` (plus ``rules_view`` = parse_quantities output for run_checks)."""
     rules = parse_quantities(notes_text or "")
@@ -92,12 +141,15 @@ async def analyse_notes(wo_desc: str, notes_text: str, use_ai: bool = True) -> d
     llm = None
     if use_ai and settings.INVOICE_USE_AI and _llm_available() and (notes_text or "").strip():
         llm = await _ask_llm(wo_desc, notes_text)
+    filled: list[str] = []
     if llm is not None:
-        agree = (_same(rules["sd_box"], llm.get("sd_box")) and _same(rules["lock"], llm.get("lock"))
+        rules, flags, filled = _verified_fill(rules, flags, llm, strip_boilerplate(notes_text or ""))
+        agree = (_same(rules["sd_box"], llm.get("sd_box"), "sd_box") and _same(rules["lock"], llm.get("lock"), "lock")
                  and bool(llm.get("no_work")) == bool(flags.get("no_work")))
         if agree:
             method = "llm+rules"
-            rationale = "LLM and rules read the same quantities. " + str(llm.get("rationale") or "")[:300]
+            rationale = (("AI filled " + ", ".join(filled) + " (numbers written in the notes); rules check them. "
+                          if filled else "LLM and rules read the same quantities. ") + str(llm.get("rationale") or "")[:300])
         else:
             method, agreement = "llm+rules", False
             flags["ambiguous"] = True  # disagreement between two readers is itself ambiguity -> REVIEW
