@@ -137,9 +137,9 @@ export const api = {
     return res;
   },
 
-  async register({ name, email, password, org = '', role = 'user', mockMode = false }) {
+  async register({ name, email, password, org = '', role = 'user', invite_code = '', mockMode = false }) {
     if (mockMode) {
-      const user = { email, name, role, org: org || 'Workspace' };
+      const user = { email, name, role: 'user', org: org || 'Workspace', requested_role: role !== 'user' ? role : '' };
       const token = 'mock-jwt-token-demo';
       if (token && !token.startsWith('mock-jwt')) setAuthToken(token);
       return { access_token: token, user };
@@ -150,6 +150,8 @@ export const api = {
         name,
         email,
         password,
+        role,
+        ...(invite_code && invite_code.trim() ? { invite_code: invite_code.trim() } : {}),
         ...(org && org.trim() ? { org: org.trim() } : {}),
       }),
     });

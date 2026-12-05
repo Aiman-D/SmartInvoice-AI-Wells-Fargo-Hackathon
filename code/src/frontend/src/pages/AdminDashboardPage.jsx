@@ -192,10 +192,21 @@ export function AdminDashboardPage() {
                       key: 'role',
                       label: 'Role',
                       render: (u) => (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Badge variant={u.role === 'admin' ? 'danger' : u.role === 'company' ? 'accent' : 'info'}>
                             {ROLES[u.role]?.label || u.role}
                           </Badge>
+                          {u.requested_role && u.requested_role !== u.role && (
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              disabled={updatingEmail === u.email}
+                              onClick={() => handleRoleChange(u.email, u.requested_role)}
+                              title={`Approve pending request for ${ROLES[u.requested_role]?.label || u.requested_role}`}
+                            >
+                              Approve {ROLES[u.requested_role]?.label || u.requested_role}
+                            </Button>
+                          )}
                           <select
                             aria-label={`Change role for ${u.email}`}
                             value={u.role}

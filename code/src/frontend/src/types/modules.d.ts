@@ -5,6 +5,7 @@ declare module '../../context/AppContext' {
     role: 'user' | 'company' | 'admin' | string;
     org?: string;
     status?: string;
+    requested_role?: string;
   }
 
   export interface HealthState {
@@ -73,7 +74,7 @@ declare module '../../lib/api' {
   export const api: {
     health: () => Promise<Record<string, any>>;
     login: (payload: { email: string; password: string; mockMode?: boolean }) => Promise<{ access_token: string; user: UserInfo }>;
-    register: (payload: { name: string; email: string; password: string; org?: string; mockMode?: boolean }) => Promise<{ access_token: string; user: UserInfo }>;
+    register: (payload: { name: string; email: string; password: string; org?: string; role?: 'user' | 'company' | 'admin'; invite_code?: string; mockMode?: boolean }) => Promise<{ access_token: string; user: UserInfo }>;
     me: (opts?: { mockMode?: boolean }) => Promise<UserInfo | null>;
     getUsers: (opts?: { mockMode?: boolean }) => Promise<UserInfo[]>;
     updateUserRole: (email: string, role: string, opts?: { mockMode?: boolean }) => Promise<UserInfo>;

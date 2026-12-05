@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
+import { ROLES, ROLE_ORDER } from '../../config/roleConfig';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 
@@ -15,6 +16,8 @@ export function AuthModal({ forceOpen = false }) {
     domainConfig,
   } = useApp();
   const [mode, setMode] = useState('login');
+  const [selectedRole, setSelectedRole] = useState('user');
+  const [inviteCode, setInviteCode] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -24,6 +27,7 @@ export function AuthModal({ forceOpen = false }) {
   useEffect(() => {
     if (authModalOpen) {
       setPassword('');
+      setInviteCode('');
       setError('');
     }
   }, [authModalOpen]);
@@ -38,11 +42,26 @@ export function AuthModal({ forceOpen = false }) {
       const res =
         mode === 'login'
           ? await api.login({ email: email.trim(), password, mockMode })
-          : await api.register({ name: name.trim(), email: email.trim(), password, mockMode });
+          : await api.register({
+              name: name.trim(),
+              email: email.trim(),
+              password,
+              role: selectedRole,
+              invite_code: inviteCode.trim(),
+              mockMode,
+            });
       setUser(res.user);
       setAuthModalOpen(false);
       setPassword('');
-      addToast(`Signed in as ${res.user.name} (${res.user.role})`, 'success');
+      setInviteCode('');
+      if (mode === 'register' && res.user?.requested_role) {
+        addToast(
+          `Account created as ${ROLES[res.user.role]?.label || res.user.role}. ${ROLES[res.user.requested_role]?.label || res.user.requested_role} access requested.`,
+          'info'
+        );
+      } else {
+        addToast(`Signed in as ${res.user.name} (${ROLES[res.user.role]?.label || res.user.role})`, 'success');
+      }
     } catch (err) {
       setError(err.message || 'Authentication failed');
     } finally {
@@ -57,13 +76,42 @@ export function AuthModal({ forceOpen = false }) {
       open={isOpen}
       onClose={forceOpen ? undefined : () => setAuthModalOpen(false)}
       title={mode === 'login' ? `Sign in to ${domainConfig.appName}` : 'Create an account'}
-      subtitle="Enter your email and password"
+      subtitle={mode === 'login' ? 'Enter your email and password' : 'Select your RBAC role and register'}
       maxWidth="max-w-md"
     >
       <div className="space-y-4">
         <form onSubmit={handleSubmit} className="space-y-3">
           {mode === 'register' && (
             <>
+              <div>
+                <label className="label">Role (RBAC)</label>
+                <select
+                  className={inputClass}
+                  value={selectedRole}
+                  onChange={(e) => {
+                    setSelectedRole(e.target.value);
+                    if (e.target.value === 'user') setInviteCode('');
+                  }}
+                >
+                  {ROLE_ORDER.map((rk) => (
+                    <option key={rk} value={rk}>
+                      {ROLES[rk].label} ({ROLES[rk].portalTitle})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {selectedRole !== 'user' && (
+                <div>
+                  <label className="label">Invite code (optional)</label>
+                  <input
+                    type="password"
+                    className={inputClass}
+                    placeholder="Leave blank to request Admin approval"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                  />
+                </div>
+              )}
               <div>
                 <label className="label">Full name</label>
                 <input
@@ -74,9 +122,11 @@ export function AuthModal({ forceOpen = false }) {
                   onChange={(e) => setName(e.target.value)}
                 />
               </div>
-              <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
-                New accounts start with AP Processor access. An Auditor / Admin can promote your role.
-              </p>
+              {selectedRole !== 'user' && (
+                <p className="rounded-lg border border-line bg-subtle px-3 py-2 text-2xs text-ink-3">
+                  Without an invite code, new accounts start as AP Processor until an Auditor / Admin approves the role request.
+                </p>
+              )}
             </>
           )}
           <div>
